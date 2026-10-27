@@ -4,7 +4,7 @@ Wiederverwendbare Workflows, Lint-Regeln, Build-Container.
 
 ## Lint für Quadlet-Units (`lint/quadlet-lint.py`)
 
-Prüft die Quadlet-Units der Modulpakete schon im Build, auch als Jinja-Templates (`*.container`, `*.network`, … und `*.j2`). `freehold apply` warnt auf dem Server zusätzlich bei fehlenden Pflichtfeldern; dieselben Regeln gelten hier als Fehler, damit nichts davon ausgeliefert wird.
+Prüft die Quadlet-Units der Modulpakete schon im Build, auch als Jinja-Templates (`*.container`, `*.network`, … und `*.j2`). `havora apply` warnt auf dem Server zusätzlich bei fehlenden Pflichtfeldern; dieselben Regeln gelten hier als Fehler, damit nichts davon ausgeliefert wird.
 
 | Regel | Fehler | Warnung |
 |---|---|---|
@@ -12,7 +12,7 @@ Prüft die Quadlet-Units der Modulpakete schon im Build, auch als Jinja-Template
 | `Image` | ohne Tag, `latest`, Tag ohne Version (`stable`) | Patch-Tag (`1.2.3`): `podman auto-update` holt so keine Fehlerkorrekturen |
 | Pflicht je Container-Unit | fehlt `HealthCmd`, `Notify=healthy`, `HealthOnFailure=kill`, `Restart=on-failure`, `RestartSec`, `MemoryHigh` oder `MemoryMax` | – |
 
-Erlaubt sind `127.0.0.1`/`::1` und Jinja-Platzhalter als Adresse (rendert `freehold apply` zur internen Adresse), Digests (`@sha256:…`) und Tags aus der Konfiguration. Einmal-Container (`Type=oneshot`, z. B. Provisionierung) sind wie bei `freehold apply` von den Pflichtfeldern ausgenommen.
+Erlaubt sind `127.0.0.1`/`::1` und Jinja-Platzhalter als Adresse (rendert `havora apply` zur internen Adresse), Digests (`@sha256:…`) und Tags aus der Konfiguration. Einmal-Container (`Type=oneshot`, z. B. Provisionierung) sind wie bei `havora apply` von den Pflichtfeldern ausgenommen.
 
 `--dryrun` lässt zusätzlich Podmans Quadlet-Generator die Syntax prüfen (Jinja grob ersetzt), braucht das Paket `podman`.
 

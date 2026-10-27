@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Lint für Quadlet-Units der Freehold-Module (auch Jinja-Templates).
+"""Lint für Quadlet-Units der Havora-Module (auch Jinja-Templates).
 
 Regeln aus CLAUDE.md (Container und Paketierung, Firewall):
 - PublishPort nur auf 127.0.0.1/::1 oder internen Adressen: Platzhalter, die
-  freehold apply zur WireGuard- bzw. LAN-Adresse rendert, oder RFC 1918/ULA.
+  havora apply zur WireGuard- bzw. LAN-Adresse rendert, oder RFC 1918/ULA.
   Verboten: ohne Adresse (= alle), 0.0.0.0, [::], öffentliche Adressen.
 - Image mit Tag auf Major- bzw. Minor-Version oder Digest, nie latest oder
   ohne Tag (podman auto-update bleibt so in seiner Linie).
 - Pflicht in jeder Container-Unit außer Einmal-Containern (Type=oneshot, wie
-  freehold apply): Healthcheck (HealthCmd), Notify=healthy,
+  havora apply): Healthcheck (HealthCmd), Notify=healthy,
   HealthOnFailure=kill, Restart=on-failure, RestartSec=, MemoryHigh=,
   MemoryMax=.
 - --dryrun: Podmans Quadlet-Generator prüft die Syntax (Jinja vorher grob
@@ -76,7 +76,7 @@ def publish_port(value):
     if host is None:
         return "FEHLER", f"PublishPort={value} ohne Adresse lauscht auf allen Adressen; 127.0.0.1:… oder interne Adresse"
     if JINJA_EXPR.fullmatch(host):
-        return None  # rendert freehold apply (interne Adresse aus facts/config)
+        return None  # rendert havora apply (interne Adresse aus facts/config)
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
