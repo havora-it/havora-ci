@@ -6,7 +6,7 @@ lint = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lint)
 
 GOOD = """[Container]
-Image=registry.freehold-office.de/freehold-samba:4.24
+Image=registry.havora-it.de/havora-samba:4.24
 PublishPort=127.0.0.1:8080:80
 HealthCmd=true
 Notify=healthy
@@ -49,7 +49,7 @@ def test_required_settings_and_oneshot():
     messages = [m for _l, m in run(text)]
     assert any("HealthOnFailure=kill" in m for m in messages) and any("MemoryMax" in m for m in messages)
     assert any("Notify=healthy" in m for _l, m in run(GOOD.replace("Notify=healthy", "Notify=true")))
-    # Einmal-Container (Provisionierung) wie bei freehold apply ausgenommen
+    # Einmal-Container (Provisionierung) wie bei havora apply ausgenommen
     assert run("[Container]\nImage=x/y:1\n\n[Service]\nType=oneshot\n") == []
     # Netzwerk-Units haben keine Pflichtfelder
     assert run("[Network]\nInternal=true\n", "chat.network") == []
