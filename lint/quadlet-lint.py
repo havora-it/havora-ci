@@ -11,6 +11,11 @@ Regeln aus CLAUDE.md (Container und Paketierung, Firewall):
   havora apply): Healthcheck (HealthCmd), Notify=healthy,
   HealthOnFailure=kill, Restart=on-failure, RestartSec=, MemoryHigh=,
   MemoryMax=.
+- Namensschema (Entscheidung 2026-10-29): Datei havora-<dienst>-<komponente>
+  (Netze, Volumes auch havora-<dienst>), ContainerName/NetworkName/
+  VolumeName/PodName gleich dem Dateinamen; ohne sie hieße das Objekt
+  systemd-<datei>. Images der eigenen Registry unter havora-<dienst>/<name>
+  (Warnung, auch wenn der Dienst nicht zum Dateinamen passt).
 - --dryrun: Podmans Quadlet-Generator prüft die Syntax (Jinja vorher grob
   ersetzt: Anweisungen entfernt, Ausdrücke durch einen Platzhalter).
 
@@ -40,6 +45,10 @@ REQUIRED = (
     ("Service", "MemoryHigh", None, "ohne bremst systemd den Container nicht vor dem harten Limit"),
     ("Service", "MemoryMax", None, "ohne kann ein Container den ganzen Server in den OOM treiben"),
 )
+NAME_KEYS = {".container": ("Container", "ContainerName"), ".network": ("Network", "NetworkName"),
+             ".volume": ("Volume", "VolumeName"), ".pod": ("Pod", "PodName")}
+OWN_REGISTRY = "registry.havora-it.de/"
+OWN_IMAGE = re.compile(r"^havora-([a-z0-9]+)/[a-z0-9][a-z0-9._-]*(:|@|$)")
 QUADLET = ("/usr/libexec/podman/quadlet", "/usr/lib/systemd/system-generators/podman-system-generator")
 
 
@@ -109,6 +118,37 @@ def image(value):
     return None
 
 
+def naming(path, entries):
+    """Namensschema: Dateiname mit havora-, Objektname gleich dem Dateinamen."""
+    findings, stem = [], path.stem
+    if not stem.startswith("havora-"):
+        findings.append(("FEHLER", str(path),
+                         f"Dateiname {path.name} ohne Präfix havora-; Schema havora-<dienst>-<komponente>{path.suffix}"))
+    section, key = NAME_KEYS.get(path.suffix, (None, None))
+    if key:
+        values = [(n, v) for n, s, k, v in entries if s == section and k == key]
+        if not values:
+            findings.append(("FEHLER", str(path), f"[{section}] {key}= fehlt (Podman nennt das Objekt sonst "
+                                                  f"systemd-{stem}); erwartet {key}={stem}"))
+        elif values[-1][1] != stem and not JINJA_EXPR.search(values[-1][1]):
+            findings.append(("FEHLER", f"{path}:{values[-1][0]}", f"{key}={values[-1][1]} weicht vom Dateinamen ab; "
+                                                                  f"erwartet {key}={stem}"))
+    return findings
+
+
+def own_image(value, stem):
+    """Images aus registry.havora-it.de: havora-<dienst>/<name>, Dienst wie im Dateinamen."""
+    if not value.startswith(OWN_REGISTRY) or JINJA_EXPR.search(value):
+        return None
+    match = OWN_IMAGE.match(value[len(OWN_REGISTRY):])
+    if not match:
+        return "WARNUNG", f"Image={value} folgt nicht dem Schema {OWN_REGISTRY}havora-<dienst>/<komponente>:<reihe>"
+    service = match.group(1)
+    if stem.startswith("havora-") and stem != f"havora-{service}" and not stem.startswith(f"havora-{service}-"):
+        return "WARNUNG", f"Image={value}: Dienst {service} passt nicht zum Dateinamen {stem}"
+    return None
+
+
 def lint(path, text):
     findings = []
     entries = parse(text)
@@ -117,9 +157,10 @@ def lint(path, text):
         if section == "Container" and key == "PublishPort":
             result = publish_port(value)
         elif section in ("Container", "Image", "Pod") and key == "Image":
-            result = image(value)
+            result = image(value) or own_image(value, path.stem)
         if result:
             findings.append((result[0], f"{path}:{number}", result[1]))
+    findings += naming(path, entries)
     if path.suffix == ".container":
         oneshot = any(s == "Service" and k == "Type" and v == "oneshot" for _, s, k, v in entries)
         for section, key, wanted, why in REQUIRED if not oneshot else ():

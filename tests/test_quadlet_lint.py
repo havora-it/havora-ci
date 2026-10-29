@@ -6,7 +6,8 @@ lint = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lint)
 
 GOOD = """[Container]
-Image=registry.havora-it.de/havora-samba:4.24
+Image=registry.havora-it.de/havora-identity/samba:4.24
+ContainerName=havora-identity-samba
 PublishPort=127.0.0.1:8080:80
 HealthCmd=true
 Notify=healthy
@@ -20,7 +21,7 @@ MemoryMax=64M
 """
 
 
-def run(text, name="x.container"):
+def run(text, name="havora-identity-samba.container"):
     return [(level, message) for level, _where, message in lint.lint(Path(name), text)]
 
 
@@ -50,12 +51,36 @@ def test_required_settings_and_oneshot():
     assert any("HealthOnFailure=kill" in m for m in messages) and any("MemoryMax" in m for m in messages)
     assert any("Notify=healthy" in m for _l, m in run(GOOD.replace("Notify=healthy", "Notify=true")))
     # Einmal-Container (Provisionierung) wie bei havora apply ausgenommen
-    assert run("[Container]\nImage=x/y:1\n\n[Service]\nType=oneshot\n") == []
+    assert run("[Container]\nImage=x/y:1\nContainerName=havora-identity-samba\n\n[Service]\nType=oneshot\n") == []
     # Netzwerk-Units haben keine Pflichtfelder
-    assert run("[Network]\nInternal=true\n", "chat.network") == []
+    assert run("[Network]\nNetworkName=havora-chat\nInternal=true\n", "havora-chat.network") == []
 
 
 def test_jinja_statements_ignored():
     text = "{% for a in ['127.0.0.1'] %}\n" + GOOD + "{% endfor %}\n"
     assert run(text) == []
     assert "{%" not in lint.plain(text) and "{{" not in lint.plain("Description={{ x }}\n")
+
+
+def test_naming_scheme():
+    old = GOOD.replace("ContainerName=havora-identity-samba", "ContainerName=samba-dc")
+    messages = [m for _l, m in run(old, "samba-dc.container")]
+    assert any("ohne Präfix havora-" in m for m in messages)
+    assert run(old, "samba-dc.container") == [("FEHLER", messages[0])]  # Name passt zur Datei, nur das Präfix fehlt
+    messages = [m for _l, m in run(old)]
+    assert messages == ["ContainerName=samba-dc weicht vom Dateinamen ab; erwartet ContainerName=havora-identity-samba"]
+    missing = GOOD.replace("ContainerName=havora-identity-samba\n", "")
+    assert [m for _l, m in run(missing)] == [
+        "[Container] ContainerName= fehlt (Podman nennt das Objekt sonst systemd-havora-identity-samba); "
+        "erwartet ContainerName=havora-identity-samba"]
+    # Netz ohne NetworkName hieße systemd-havora-chat
+    assert run("[Network]\nInternal=true\n", "havora-chat.network")[0][0] == "FEHLER"
+    # Name aus Jinja: rendert havora apply
+    assert run(GOOD.replace("ContainerName=havora-identity-samba", "ContainerName={{ name }}")) == []
+
+
+def test_own_images():
+    assert lint.own_image("registry.havora-it.de/havora-identity/samba:4.24", "havora-identity-samba") is None
+    assert lint.own_image("docker.io/library/nginx:1.28", "havora-probe-web") is None
+    assert lint.own_image("registry.havora-it.de/havora-samba:4.24", "havora-identity-samba")[0] == "WARNUNG"
+    assert "passt nicht" in lint.own_image("registry.havora-it.de/havora-mail/stalwart:0.13", "havora-identity-samba")[1]
