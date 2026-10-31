@@ -31,6 +31,25 @@ In der CI eines Modul-Repos (Runner mit Debian und podman; solange die Repos pri
 
 Rückgabe 0 ohne Fehler (Warnungen erlaubt), 1 mit Fehlern.
 
+## Pakete veröffentlichen (`publish/`)
+
+Composite-Action für die Modul-Repos: lädt die gebauten deb-Pakete nach jedem Push auf `main` in das Pulp-Repository `havora-testing`, Suite `trixie`, signiert mit dem bashclub-Schlüssel. **Übergang**, bis `apt.havora-it.de` steht; Paketquelle siehe `freehold-docs/architektur/repos.md` („apt-Repo“).
+
+```yaml
+      - name: Veröffentlichen (havora-testing)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: https://code.bashclub.org/freehold-office/freehold-ci/publish@main
+        with:
+          pulp-url: ${{ secrets.PULP_URL }}
+          pulp-user: ${{ secrets.PULP_USER }}
+          pulp-password: ${{ secrets.PULP_PASSWORD }}
+          signing-service: ${{ secrets.PULP_SIGNING_SERVICE }}
+```
+
+- Pakete: Glob `packages`, Vorgabe `/havora-*.deb` (dort legt `tests/ci.sh` sie mit `dpkg-buildpackage` ab).
+- `publish/check.sh` bricht ab, wenn ein Secret fehlt (nennt die fehlenden), wenn ein Branding-Paket (`havora-brand*`) dabei ist (Marke nicht eingetragen, Repo öffentlich erreichbar) oder wenn `bashclub/ci-tools` `pulp-publish@v1` den Parameter `deb-repository` noch nicht kennt – sonst landeten die Pakete im bashclub-Repository `deb-testing`.
+- Hochladen und Publikation macht `bashclub/ci-tools` `pulp-publish` (`deb-repository: havora-testing`).
+
 ## Tests
 
 `tests/run-in-container.sh`: pyflakes, shellcheck, pytest in `debian:trixie` (`SUITE=…` für andere Versionen).
