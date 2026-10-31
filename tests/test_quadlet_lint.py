@@ -59,3 +59,10 @@ def test_jinja_statements_ignored():
     text = "{% for a in ['127.0.0.1'] %}\n" + GOOD + "{% endfor %}\n"
     assert run(text) == []
     assert "{%" not in lint.plain(text) and "{{" not in lint.plain("Description={{ x }}\n")
+
+
+def test_multiline_jinja_comment():
+    text = "{#- Kommentar\n    über mehrere Zeilen -#}\n{% set a = [1,\n  2] -%}\n[Pod]\nPodName=x\n"
+    assert "Kommentar" not in lint.plain(text)
+    assert "set a" not in lint.plain(text)
+    assert lint.parse(text) == [(6, "Pod", "PodName", "x")]
