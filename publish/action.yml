@@ -1,0 +1,47 @@
+# Havora-deb-Pakete aus einem Repo-Lauf in den Pulp veröffentlichen.
+# Übergang: Repository havora-testing auf dem bashclub-Pulp (Signatur mit
+# dem bashclub-Schlüssel), bis apt.havora-it.de steht. Ablauf:
+# check.sh (Secrets, Paketauswahl, Schutz vor zu alter ci-tools-Version),
+# dann bashclub/ci-tools pulp-publish.
+name: havora-publish
+description: Havora-deb-Pakete nach havora-testing veröffentlichen
+inputs:
+  packages:
+    description: Glob der deb-Pakete (dpkg-buildpackage in tests/ci.sh legt sie unter / ab)
+    default: "/havora-*.deb"
+  deb-repository:
+    description: deb-Repository in Pulp
+    default: havora-testing
+  deb-dists:
+    description: Debian-Suiten, in die jedes Paket kommt
+    default: trixie
+  pulp-url:        { description: "Secret PULP_URL", default: "" }
+  pulp-user:       { description: "Secret PULP_USER", default: "" }
+  pulp-password:   { description: "Secret PULP_PASSWORD", default: "" }
+  signing-service: { description: "Secret PULP_SIGNING_SERVICE (pulp_href des apt-Signing-Service)", default: "" }
+runs:
+  using: composite
+  steps:
+    - name: Voraussetzungen prüfen, Pakete sammeln
+      shell: bash
+      env:
+        PULP_URL: ${{ inputs.pulp-url }}
+        PULP_USER: ${{ inputs.pulp-user }}
+        PULP_PASSWORD: ${{ inputs.pulp-password }}
+        PULP_SIGNING_SERVICE: ${{ inputs.signing-service }}
+        PACKAGES: ${{ inputs.packages }}
+        OUT: .havora-publish
+      run: bash "${{ forgejo.action_path }}/check.sh"
+    # Tag v1 muss deb-repository kennen; check.sh bricht sonst ab, damit
+    # Havora-Pakete nicht im bashclub-Repository deb-testing landen
+    - uses: https://code.bashclub.org/bashclub/ci-tools/pulp-publish@v1
+      with:
+        channel: testing
+        dir: .havora-publish
+        deb-repository: ${{ inputs.deb-repository }}
+        deb-dists: ${{ inputs.deb-dists }}
+        rpm-targets: ""
+        pulp-url: ${{ inputs.pulp-url }}
+        pulp-user: ${{ inputs.pulp-user }}
+        pulp-password: ${{ inputs.pulp-password }}
+        signing-service: ${{ inputs.signing-service }}

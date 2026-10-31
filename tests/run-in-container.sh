@@ -9,6 +9,6 @@ exec podman run --rm -v "$PWD:/src:ro,Z" "docker.io/library/debian:$SUITE" sh -e
 		python3 python3-pytest pyflakes3 shellcheck podman >/dev/null
 	cd /src
 	pyflakes3 lint tests
-	shellcheck tests/*.sh
+	shellcheck tests/*.sh publish/*.sh
 	python3 -m pytest -q -p no:cacheprovider tests
 '
