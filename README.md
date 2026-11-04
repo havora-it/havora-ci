@@ -109,3 +109,14 @@ Lokal mit vorhandenem Checkout: `HAVORA_CORE_SRC=../freehold-core sh ../freehold
 ## Runner mit Podman (`runner/`)
 
 Einrichtung des Org-Runners `freehold-runner-podman` (Labels `podman`, `kvm`) auf pvebuild: Host-Modus mit rootless Podman, Test-Registry als Spiegel mit Signaturprüfung wie in Produktion. Details in [`runner/README.md`](runner/README.md).
+
+## Signiertes Image auspacken (`registry/image-rootfs.sh`)
+
+Für Runner ohne Container-Laufzeit (z. B. `debian-13`): zieht ein Image aus `registry.havora-it.de` mit derselben Signaturregel wie in Produktion (`policy.json`: Standard reject, `sigstoreSigned` + `matchRepository`, Spiegel über `registries.conf`/`registries.d`) per skopeo und packt sein Dateisystem aus. Tests starten das Programm daraus per chroot (z. B. `HAVORA_TEST_CADDY_ROOTFS` in freehold-proxy). Braucht nur skopeo, tar und python3.
+
+```sh
+HAVORA_COSIGN_PUB=/usr/share/havora/keys/havora-cosign.pub HAVORA_MIRRORS=10.91.0.20 \
+  sh registry/image-rootfs.sh havora-proxy/caddy:2.11 /tmp/caddy-rootfs
+```
+
+`HAVORA_MIRRORS`: Spiegel (Test-Registry, selbst signiert), leer = `registry.havora-it.de` direkt. Auf dem Runner `podman` sind beide Variablen gesetzt. Falscher Schlüssel oder fehlende Signatur: Abbruch.
