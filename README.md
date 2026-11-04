@@ -105,3 +105,7 @@ Lokal mit vorhandenem Checkout: `HAVORA_CORE_SRC=../freehold-core sh ../freehold
 ## Tests
 
 `tests/run-in-container.sh`: pyflakes, shellcheck, pytest in `debian:trixie` (`SUITE=…` für andere Versionen).
+
+## Runner mit Podman (`runner/`)
+
+Einrichtung des Org-Runners `freehold-runner-podman` (Labels `podman`, `kvm`) auf pvebuild: Host-Modus mit rootless Podman, Test-Registry als Spiegel mit Signaturprüfung wie in Produktion. Details in [`runner/README.md`](runner/README.md).

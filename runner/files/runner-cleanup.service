@@ -1,0 +1,10 @@
+[Unit]
+Description=Podman-Reste und alte Job-Verzeichnisse des Runners aufräumen
+
+[Service]
+Type=oneshot
+User=runner
+Group=runner
+Environment=HOME=/var/lib/forgejo-runner
+Environment=XDG_RUNTIME_DIR=/run/user/@RUNNER_UID@
+ExecStart=/usr/local/lib/forgejo-runner/runner-cleanup.sh
