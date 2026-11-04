@@ -33,7 +33,6 @@ runs:
         PULP_SIGNING_SERVICE: ${{ inputs.signing-service }}
         PACKAGES: ${{ inputs.packages }}
         DEB_REPOSITORY: ${{ inputs.deb-repository }}
-        DEB_DISTS: ${{ inputs.deb-dists }}
         OUT: .havora-publish
       run: bash "${{ forgejo.action_path }}/check.sh"
     # Tag v1 muss deb-repository kennen; check.sh bricht sonst ab, damit

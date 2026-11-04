@@ -13,7 +13,6 @@ CHECK = Path(__file__).parent.parent / "publish" / "check.sh"
 API = "http://pulp.test/pulp/api/v3"
 REPO = "/pulp/api/v3/repositories/deb/apt/r1/"
 LV = REPO + "versions/7/"
-RC_TRIXIE = "/pulp/api/v3/content/deb/release_components/rc-trixie/"
 PKG = "/pulp/api/v3/content/deb/packages/p1/"
 
 # Ersetzt curl: Antwort aus routes.json über den ersten passenden Teilstring
@@ -48,22 +47,18 @@ def build_deb(tmp, name, version, payload="a"):
     return deb
 
 
-def routes(published=None, dists=("trixie",)):
-    """published: (name, version, sha256) im Repository, in den Suiten dists."""
+def routes(published=None):
+    """published: (name, version, sha256) in der aktuellen Repository-Version."""
     r = []
     if published:
         name, version, sha = published
         r.append((f"package={name}&version={version}&",
                   {"results": [{"pulp_href": PKG, "sha256": sha}]}))
-        r.append(("/package_release_components/",
-                  {"results": [{"release_component": RC_TRIXIE}] if "trixie" in dists else []}))
     r += [
         ("raw/tag/v1/pulp-publish/action.yml", "inputs:\n  deb-repository: {}\n"),
         ("/repositories/deb/apt/?name=havora-testing",
          {"results": [{"pulp_href": REPO, "latest_version_href": LV}]}),
         ("/repositories/deb/apt/?name=", {"results": []}),
-        ("distribution=trixie", {"results": [{"pulp_href": RC_TRIXIE}]}),
-        ("/release_components/", {"results": []}),
         ("/publications/deb/apt/", {"results": [{"repository_version": LV}]}),
         ("/content/deb/packages/", {"results": []}),
     ]
@@ -126,15 +121,6 @@ def test_mixed_only_new_package_is_copied(tmp_path):
     assert p.returncode == 0, p.stdout + p.stderr
     assert output == "publish=true\n"
     assert copied == [new.name]
-
-
-def test_partially_present_fails(tmp_path):
-    deb = build_deb(tmp_path, "havora-x", "1.0.0")
-    p, output, copied = run(tmp_path, [deb], routes(("havora-x", "1.0.0", sha(deb))),
-                            DEB_DISTS="trixie forky")
-    assert p.returncode == 1
-    assert "fehlt in forky" in p.stdout
-    assert output == ""
 
 
 def test_unknown_repository_fails(tmp_path):

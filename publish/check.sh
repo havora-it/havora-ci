@@ -1,7 +1,7 @@
 #!/bin/bash
 # Vorprüfung für publish/action.yml. Umgebung: PULP_URL, PULP_USER,
 # PULP_PASSWORD, PULP_SIGNING_SERVICE, PACKAGES (Glob), OUT (Zielverzeichnis),
-# DEB_REPOSITORY, DEB_DISTS. CI_TOOLS_ACTION_URL zum Testen übersteuerbar.
+# DEB_REPOSITORY. CI_TOOLS_ACTION_URL zum Testen übersteuerbar.
 # Ergebnis publish=true|false nach $GITHUB_OUTPUT (sonst auf stdout):
 # Eine Version, die schon im Repository liegt, wird nie neu hochgeladen.
 set -euo pipefail
@@ -42,9 +42,11 @@ fi
 # Jede Version nur einmal: Pulp ersetzt beim Hochladen ein Paket gleicher
 # Version durch die neuen Bytes. Clients und apt-Caches scheitern dann an
 # Größe/Hash, und gleiche Version mit anderem Inhalt bricht den apt-Vertrag.
-# Ein Paket, das in allen Suiten schon liegt, bleibt deshalb draußen.
+# Ein Paket, das schon in der aktuellen Repository-Version liegt, bleibt
+# deshalb draußen. Geprüft wird das Repository, nicht jede Suite einzeln:
+# Release-Komponenten darf der CI-Nutzer in Pulp nicht lesen (403). Kommt
+# eine neue Suite dazu, erreicht sie erst die nächste neue Version.
 DEB_REPOSITORY=${DEB_REPOSITORY:-havora-testing}
-DEB_DISTS=${DEB_DISTS:-trixie}
 API=${PULP_URL%/}/pulp/api/v3
 get() { curl -fsS -u "$PULP_USER:$PULP_PASSWORD" "$1"; }
 uri() { jq -rn --arg v "$1" '$v|@uri'; }
@@ -55,13 +57,6 @@ repo=$(get "$API/repositories/deb/apt/?name=$(uri "$DEB_REPOSITORY")") \
 repo_href=$(jq -re '.results[0].pulp_href' <<<"$repo") || fail "deb-Repository $DEB_REPOSITORY nicht gefunden"
 lv=$(jq -r '.results[0].latest_version_href' <<<"$repo")
 
-# Release-Komponente <suite>/main der aktuellen Repository-Version
-declare -A rc=()
-for d in $DEB_DISTS; do
-	rc[$d]=$(get "$API/content/deb/release_components/?repository_version=$lv&distribution=$(uri "$d")&component=main" \
-		| jq -r '.results[0].pulp_href // ""') || fail "Pulp-Abfrage fehlgeschlagen (release_components $d)"
-done
-
 new=0
 for f in "${debs[@]}"; do
 	name=$(dpkg-deb -f "$f" Package); ver=$(dpkg-deb -f "$f" Version); arch=$(dpkg-deb -f "$f" Architecture)
@@ -70,29 +65,14 @@ for f in "${debs[@]}"; do
 	id="${name}_${ver}_$arch"
 	pkg=$(get "$API/content/deb/packages/?repository_version=$lv&package=$(uri "$name")&version=$(uri "$ver")&architecture=$(uri "$arch")&fields=pulp_href,sha256") \
 		|| fail "Pulp-Abfrage fehlgeschlagen ($id)"
-	href=$(jq -r '.results[0].pulp_href // ""' <<<"$pkg")
-	have=() missing=()
-	if [[ -n $href ]]; then
-		comps=$(get "$API/content/deb/package_release_components/?repository_version=$lv&package=$href&fields=release_component" \
-			| jq -r '.results[].release_component') || fail "Pulp-Abfrage fehlgeschlagen ($id, Suiten)"
-		for d in $DEB_DISTS; do
-			if [[ -n ${rc[$d]} ]] && grep -qxF "${rc[$d]}" <<<"$comps"; then have+=("$d"); else missing+=("$d"); fi
-		done
-	fi
-	if [[ -z $href ]] || (( ${#have[@]} == 0 )); then
+	if [[ -z $(jq -r '.results[0].pulp_href // ""' <<<"$pkg") ]]; then
 		cp "$f" "$OUT/"
 		echo "Paket: $id – neu, wird veröffentlicht"
 		new=$((new + 1))
-	elif (( ${#missing[@]} )); then
-		# Hochladen würde die Bytes auch in ${have[*]} ersetzen
-		fail "$id liegt in $DEB_REPOSITORY nur in ${have[*]}, fehlt in ${missing[*]} – von Hand klären, nichts veröffentlicht"
+	elif [[ $(sha256sum "$f" | cut -d' ' -f1) == "$(jq -r '.results[0].sha256' <<<"$pkg")" ]]; then
+		echo "::notice::$id liegt schon in $DEB_REPOSITORY, übersprungen"
 	else
-		sha=$(sha256sum "$f" | cut -d' ' -f1)
-		if [[ $sha == "$(jq -r '.results[0].sha256' <<<"$pkg")" ]]; then
-			echo "::notice::$id liegt schon in $DEB_REPOSITORY ($DEB_DISTS), übersprungen"
-		else
-			echo "::warning::$id liegt schon in $DEB_REPOSITORY ($DEB_DISTS) mit anderem Inhalt, übersprungen – für Änderungen am Paket die Version erhöhen"
-		fi
+		echo "::warning::$id liegt schon in $DEB_REPOSITORY mit anderem Inhalt, übersprungen – für Änderungen am Paket die Version erhöhen"
 	fi
 done
 
