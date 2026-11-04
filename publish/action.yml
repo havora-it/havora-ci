@@ -1,8 +1,9 @@
 # Havora-deb-Pakete aus einem Repo-Lauf in den Pulp veröffentlichen.
 # Übergang: Repository havora-testing auf dem bashclub-Pulp (Signatur mit
 # dem bashclub-Schlüssel), bis apt.havora-it.de steht. Ablauf:
-# check.sh (Secrets, Paketauswahl, Schutz vor zu alter ci-tools-Version),
-# dann bashclub/ci-tools pulp-publish.
+# check.sh (Secrets, Paketauswahl, Schutz vor zu alter ci-tools-Version,
+# jede Version nur einmal), dann bashclub/ci-tools pulp-publish – nur wenn
+# mindestens ein Paket neu ist.
 name: havora-publish
 description: Havora-deb-Pakete nach havora-testing veröffentlichen
 inputs:
@@ -22,7 +23,8 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Voraussetzungen prüfen, Pakete sammeln
+    - name: Voraussetzungen prüfen, neue Pakete sammeln
+      id: check
       shell: bash
       env:
         PULP_URL: ${{ inputs.pulp-url }}
@@ -30,11 +32,15 @@ runs:
         PULP_PASSWORD: ${{ inputs.pulp-password }}
         PULP_SIGNING_SERVICE: ${{ inputs.signing-service }}
         PACKAGES: ${{ inputs.packages }}
+        DEB_REPOSITORY: ${{ inputs.deb-repository }}
+        DEB_DISTS: ${{ inputs.deb-dists }}
         OUT: .havora-publish
       run: bash "${{ forgejo.action_path }}/check.sh"
     # Tag v1 muss deb-repository kennen; check.sh bricht sonst ab, damit
     # Havora-Pakete nicht im bashclub-Repository deb-testing landen
-    - uses: https://code.bashclub.org/bashclub/ci-tools/pulp-publish@v1
+    # Liegen alle Versionen schon im Repository, entfällt der Schritt
+    - if: steps.check.outputs.publish == 'true'
+      uses: https://code.bashclub.org/bashclub/ci-tools/pulp-publish@v1
       with:
         channel: testing
         dir: .havora-publish
