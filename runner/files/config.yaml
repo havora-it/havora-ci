@@ -1,0 +1,27 @@
+# forgejo-runner (freehold-runner-podman): Jobs im Host-Modus als Nutzer
+# runner mit rootless Podman. Erzeugt aus freehold-ci/runner, nicht von Hand
+# ändern (setup.sh überschreibt die Datei).
+log:
+  level: info
+runner:
+  file: /var/lib/forgejo-runner/.runner
+  # Ein Job zugleich: Jobs teilen sich Podman-Speicher und /dev/kvm
+  capacity: 1
+  timeout: 3h
+  fetch_timeout: 10s
+  fetch_interval: 5s
+  # Überschreibt die Labels aus der Registrierung
+  labels:
+    - "podman:host"
+    - "kvm:host"
+  envs:
+    # Test-Registry auf der Infra-VM, spiegelt registry.havora-it.de samt
+    # cosign-Signaturen (siehe /etc/containers/registries.conf.d)
+    HAVORA_MIRRORS: "10.91.0.20"
+    HAVORA_COSIGN_PUB: /usr/share/havora/keys/havora-cosign.pub
+    HAVORA_POLICY_PRODUCTION: /etc/havora-ci/policy-production.json
+cache:
+  enabled: true
+  dir: /var/lib/forgejo-runner/cache
+host:
+  workdir_parent: /var/lib/forgejo-runner/work

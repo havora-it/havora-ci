@@ -1,0 +1,26 @@
+[Unit]
+Description=Forgejo Runner (freehold-office, Host-Modus mit rootless Podman)
+Documentation=https://code.bashclub.org/freehold-office/freehold-ci/src/branch/main/runner
+Wants=network-online.target
+After=network-online.target
+# Benutzer-Sitzung (linger) für rootless Podman: cgroups, D-Bus
+Requires=user@@RUNNER_UID@.service
+After=user@@RUNNER_UID@.service
+
+[Service]
+Type=simple
+User=runner
+Group=runner
+WorkingDirectory=/var/lib/forgejo-runner
+Environment=HOME=/var/lib/forgejo-runner
+Environment=XDG_RUNTIME_DIR=/run/user/@RUNNER_UID@
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/@RUNNER_UID@/bus
+ExecStart=/usr/local/bin/forgejo-runner daemon --config /etc/forgejo-runner/config.yaml
+Restart=on-failure
+RestartSec=10s
+# Laufende Jobs beim Stoppen nicht mitten im Schritt abbrechen
+TimeoutStopSec=15min
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target
