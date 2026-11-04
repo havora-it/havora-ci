@@ -78,7 +78,8 @@ systemctl start "user@$uid.service"
 systemctl enable --now runner-cleanup.timer
 # Podman des Nutzers auf die neue Konfiguration bringen (subuid, Speicher)
 cd /var/lib/forgejo-runner
-runuser -u runner -- env XDG_RUNTIME_DIR="/run/user/$uid" podman system migrate
+runuser -u runner -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+	DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" podman system migrate
 
 if [ -s /var/lib/forgejo-runner/.runner ]; then
 	systemctl enable forgejo-runner.service
