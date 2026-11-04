@@ -8,7 +8,7 @@ nicht (unprivilegierter Container ohne Podman, ohne Zugang zur Registry).
 | | |
 |---|---|
 | Ort | pvebuild, VM **9401** `freehold-runner-podman`, 10.91.0.41 (vmbr1, Testnetz) |
-| System | Debian 13, 4 vCPU (`cpu: host`), 8 GB RAM, 40 GB |
+| System | Debian 13, 4 vCPU (`cpu: host`), 8 GB RAM + 8 GB zram-Swap (zstd), 40 GB |
 | Runner | forgejo-runner 13.2.1 (Version und Prüfsumme in `setup.sh`), Systemdienst `forgejo-runner` |
 | Labels | `podman` und `kvm` (beide Host-Modus) |
 | Jobs | als Nutzer `runner` (kein root, kein sudo), rootless Podman, Gruppe `kvm`, ein Job zugleich |
@@ -24,7 +24,8 @@ Folgen für Workflows:
 
 - `runs-on: podman` (bzw. `kvm` für VM-Tests).
 - Kein `apt-get install` im Job: Das Werkzeug liegt fest auf der VM (Liste in `setup.sh`: podman, buildah,
-  skopeo, python3-pytest/-yaml/-jsonschema/-jinja2, shellcheck, qemu-system-x86, ovmf, nodejs …).
+  skopeo, python3-pytest/-yaml/-jsonschema/-jinja2, shellcheck, qemu-system-x86, ovmf, qemu-user-static
+  (fremde Architekturen per binfmt), nodejs …).
   Fehlt etwas, per PR hier ergänzen und `setup.sh` erneut ausführen.
 - `actions/checkout@v4` geht (nodejs ist installiert).
 - Container mit `--rm` und eindeutigen Namen starten; der Image-Speicher bleibt zwischen Jobs als Cache.

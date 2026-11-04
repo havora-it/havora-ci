@@ -27,8 +27,15 @@ apt-get install -qq -y --no-install-recommends \
 	nodejs \
 	python3 python3-pytest python3-yaml python3-jsonschema python3-jinja2 python3-requests \
 	shellcheck \
-	qemu-system-x86 qemu-utils ovmf \
+	qemu-system-x86 qemu-utils ovmf qemu-user-static \
+	systemd-zram-generator \
 	unattended-upgrades apt-listchanges >/dev/null
+
+echo "== Swap (zram)"
+# Bau-Spitzen (Stalwart linkt mit bis zu ~16 GB) ohne Swap auf der Platte
+install -D -m 0644 "$files/zram-generator.conf" /etc/systemd/zram-generator.conf
+systemctl daemon-reload
+systemctl restart systemd-zram-setup@zram0.service
 
 echo "== Nutzer runner"
 if ! id runner >/dev/null 2>&1; then
