@@ -7,4 +7,5 @@ User=runner
 Group=runner
 Environment=HOME=/var/lib/forgejo-runner
 Environment=XDG_RUNTIME_DIR=/run/user/@RUNNER_UID@
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/@RUNNER_UID@/bus
 ExecStart=/usr/local/lib/forgejo-runner/runner-cleanup.sh
