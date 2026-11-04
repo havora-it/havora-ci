@@ -61,7 +61,26 @@ Ist freehold-ci öffentlich, reicht `uses: https://code.bashclub.org/freehold-of
 
 - Pakete: Glob `packages`, Vorgabe `/havora-*.deb` (dort legt `tests/ci.sh` sie mit `dpkg-buildpackage` ab).
 - `publish/check.sh` bricht ab, wenn ein Secret fehlt (nennt die fehlenden), wenn ein Branding-Paket (`havora-brand*`) dabei ist (Marke nicht eingetragen, Repo öffentlich erreichbar) oder wenn `bashclub/ci-tools` `pulp-publish@v1` den Parameter `deb-repository` noch nicht kennt – sonst landeten die Pakete im bashclub-Repository `deb-testing`.
+- **Jede Version nur einmal:** `check.sh` fragt die Pulp-API (lesend, mit denselben Zugangsdaten) für jedes Paket ab, ob `<paket>_<version>_<arch>` schon in der aktuellen Version des Repositorys liegt. Solche Pakete bleiben draußen (`::notice::`, bei anderem Inhalt `::warning::` mit dem Hinweis, die Version zu erhöhen); die CI bleibt grün. Sind alle Pakete schon da, entfällt der Upload-Schritt ganz. Grund: Pulp ersetzt beim Hochladen ein Paket gleicher Version durch die neuen Bytes – apt-Caches und Clients scheitern dann an Größe/Hash, und gleiche Version mit anderem Inhalt bricht den apt-Vertrag.
+- Geprüft wird das Repository, nicht jede Suite aus `deb-dists` einzeln (Release-Komponenten darf der CI-Nutzer nicht lesen). Kommt eine Suite dazu, erreicht sie erst die nächste neue Version.
+- Abbruch statt Upload, wenn Pulp nicht lesbar ist oder das Repository fehlt.
 - Hochladen und Publikation macht `bashclub/ci-tools` `pulp-publish` (`deb-repository: havora-testing`).
+
+## Versionssprung (`lint/version-bump.sh`)
+
+Warnung im Pull Request (Rückgabe immer 0), wenn sich Dateien ändern, die ins Paket gehen, die Version aber gleich bleibt – ohne neue Version veröffentlicht `publish/` nichts. Version aus der ersten Zeile von `debian/changelog`, sonst `paket/VERSION`. Nicht als Paketdateien gelten `.forgejo/`, `tests/`, `docs/`, `debian/changelog`, `README*`, `LICENSE`, `.gitignore`, `.gitattributes` und `*.md` im Wurzelverzeichnis; weitere per `VERSION_BUMP_IGNORE` (regulärer Ausdruck).
+
+```yaml
+      - name: Versionssprung (freehold-ci, nur Warnung)
+        if: github.event_name == 'pull_request'
+        env:
+          TOKEN: ${{ secrets.FREEHOLD_CI_TOKEN }}
+        run: |
+          auth=$(printf 'ci:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" clone -q --depth 1 -b main \
+            https://code.bashclub.org/freehold-office/freehold-ci.git /tmp/freehold-ci-version
+          sh /tmp/freehold-ci-version/lint/version-bump.sh "${{ github.base_ref }}"
+```
 
 ## Modulvertrag (`lint/module-lint.sh`)
 
