@@ -63,6 +63,26 @@ Ist freehold-ci öffentlich, reicht `uses: https://code.bashclub.org/freehold-of
 - `publish/check.sh` bricht ab, wenn ein Secret fehlt (nennt die fehlenden), wenn ein Branding-Paket (`havora-brand*`) dabei ist (Marke nicht eingetragen, Repo öffentlich erreichbar) oder wenn `bashclub/ci-tools` `pulp-publish@v1` den Parameter `deb-repository` noch nicht kennt – sonst landeten die Pakete im bashclub-Repository `deb-testing`.
 - Hochladen und Publikation macht `bashclub/ci-tools` `pulp-publish` (`deb-repository: havora-testing`).
 
+## Modulvertrag (`lint/module-lint.sh`)
+
+Prüft `module.yaml` eines Modul-Repos mit `havora module lint` (ab havora-core 0.39.0): Schema des Modulvertrags, `requires` für genutzte gemeinsame Dienste (`databases` → `db` bzw. `mariadb`, `valkey` → `valkey`), Hooks vorhanden und ausführbar. `requires` wird nur auf Namen geprüft, andere Module braucht der Lint nicht.
+
+havora-core kommt als Clone von `freehold-core` (main) statt aus der Paketquelle havora-testing: So prüft die CI gegen den Kern, der als Nächstes ausgeliefert wird (testing hinkt bis zur Veröffentlichung hinterher), und es braucht keine weiteren Rechte als das Org-Secret `FREEHOLD_CI_TOKEN`, das die Modul-CI schon für freehold-ci nutzt. Fehlende Pakete (python3-yaml, -jsonschema, -jinja2) installiert das Skript als root selbst.
+
+```yaml
+      - name: Modulvertrag (havora module lint, freehold-ci)
+        env:
+          TOKEN: ${{ secrets.FREEHOLD_CI_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::Org-Secret FREEHOLD_CI_TOKEN fehlt"; exit 1; fi
+          auth=$(printf 'ci:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" clone -q --depth 1 -b main \
+            https://code.bashclub.org/freehold-office/freehold-ci.git /tmp/freehold-ci-modlint
+          sh /tmp/freehold-ci-modlint/lint/module-lint.sh module/module.yaml
+```
+
+Lokal mit vorhandenem Checkout: `HAVORA_CORE_SRC=../freehold-core sh ../freehold-ci/lint/module-lint.sh`. Rückgabe 0 ohne Fehler, 1 mit Fehlern, 2 bei fehlenden Voraussetzungen.
+
 ## Tests
 
 `tests/run-in-container.sh`: pyflakes, shellcheck, pytest in `debian:trixie` (`SUITE=…` für andere Versionen).
