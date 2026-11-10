@@ -33,12 +33,13 @@ FAKE_CURL = textwrap.dedent("""\
 """)
 
 
-def build_deb(tmp, name, version, payload="a"):
+def build_deb(tmp, name, version, payload="a", channel=None):
     root = tmp / f"build-{name}-{version}-{payload}"
     (root / "DEBIAN").mkdir(parents=True)
     (root / "DEBIAN" / "control").write_text(
         f"Package: {name}\nVersion: {version}\nArchitecture: all\n"
-        "Maintainer: t <t@example.org>\nDescription: t\n")
+        + (f"Havora-Channel: {channel}\n" if channel else "")
+        + "Maintainer: t <t@example.org>\nDescription: t\n")
     (root / "usr" / "share").mkdir(parents=True)
     (root / "usr" / "share" / "payload").write_text(payload)
     deb = tmp / f"{name}_{version}_all.deb"
@@ -137,4 +138,22 @@ def test_pulp_unreachable_fails(tmp_path):
     p, output, _ = run(tmp_path, [deb], no_api)
     assert p.returncode == 1
     assert "Pulp nicht erreichbar" in p.stdout
+    assert output == ""
+
+
+def test_testing_only_package_goes_to_testing(tmp_path):
+    deb = build_deb(tmp_path, "havora-books", "0.1.0", channel="testing")
+    p, output, copied = run(tmp_path, [deb], routes())
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert output == "publish=true\n"
+    assert copied == [deb.name]
+
+
+def test_testing_only_package_never_elsewhere(tmp_path):
+    deb = build_deb(tmp_path, "havora-books", "0.1.0", channel="testing")
+    other = build_deb(tmp_path, "havora-x", "1.0.0")
+    p, output, copied = run(tmp_path, [other, deb], routes(), DEB_REPOSITORY="havora-stable")
+    assert p.returncode == 1
+    assert "::error::havora-books_0.1.0_all.deb: nur für havora-testing" in p.stdout
+    assert copied == []
     assert output == ""
