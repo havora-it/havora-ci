@@ -1,0 +1,12 @@
+name: Modultest (wiederverwendbar)
+on:
+  workflow_call:
+    inputs:
+      probe:
+        type: string
+        default: "x"
+jobs:
+  test:
+    runs-on: debian-13
+    steps:
+      - run: echo "probe ${{ inputs.probe }}"; cat /etc/os-release | head -2
