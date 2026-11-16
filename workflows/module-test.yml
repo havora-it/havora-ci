@@ -1,4 +1,4 @@
-# Wiederverwendbarer Workflow für Modul-Repos (ADR 0045). Aufruf, sobald
+# Wiederverwendbarer Workflow für Modul-Repos (ADR 0046). Aufruf, sobald
 # freehold-ci öffentlich ist (Forgejo lädt Workflows anderer Repos nur aus
 # öffentlichen Repos):
 #
@@ -6,7 +6,7 @@
 #     test:
 #       uses: freehold-office/freehold-ci/workflows/module-test.yml@v1
 #       with:
-#         core-ref: v0.138.0
+#         core-ref: v0.139.0
 #       secrets: inherit
 #
 # Liegt bewusst nicht unter .forgejo/workflows: Forgejo startete die Datei

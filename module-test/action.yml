@@ -1,4 +1,4 @@
-# CI eines Modul-Repos in einem Schritt (ADR 0045): freehold-core in der
+# CI eines Modul-Repos in einem Schritt (ADR 0046): freehold-core in der
 # angegebenen Version holen, testkit/module-ci.sh (Lint, pytest, Paketbau,
 # lintian, Installationstest), Quadlet-Lint, Modulvertrag, Versionssprung
 # (Pull Request) und Veröffentlichung (Push auf main).
@@ -44,7 +44,7 @@ runs:
         git -C /tmp/freehold-core checkout -q FETCH_HEAD
         git -C /tmp/freehold-core log --oneline -1
         test -f /tmp/freehold-core/testkit/module-ci.sh \
-          || { echo "::error::freehold-core $REF hat kein Testkit (ab havora-core 0.138.0)"; exit 1; }
+          || { echo "::error::freehold-core $REF hat kein Testkit (ab havora-core 0.139.0)"; exit 1; }
     - name: Lint, Tests, Paketbau, Installationstest (Testkit)
       shell: bash
       env:

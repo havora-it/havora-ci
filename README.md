@@ -31,7 +31,7 @@ In der CI eines Modul-Repos (Runner mit Debian und podman; solange die Repos pri
 
 Rückgabe 0 ohne Fehler (Warnungen erlaubt), 1 mit Fehlern.
 
-## Modul-CI (`module-test/`, `workflows/module-test.yml`, ADR 0045)
+## Modul-CI (`module-test/`, `workflows/module-test.yml`, ADR 0046)
 
 Die CI aller Modul-Repos in einem Baustein: freehold-core in der Version `core-ref` holen, `testkit/module-ci.sh` aus havora-core-testkit (Lint, pytest, Paketbau, lintian, Installationstest), Quadlet-Lint, Modulvertrag (`havora module lint` mit demselben Core), Versionssprung im Pull Request und Veröffentlichung nach `havora-testing` bei Push auf `main`.
 
@@ -58,7 +58,7 @@ jobs:
             https://code.bashclub.org/freehold-office/freehold-ci.git .freehold-ci
       - uses: ./.freehold-ci/module-test
         with:
-          core-ref: v0.138.0
+          core-ref: v0.139.0
           token: ${{ secrets.FREEHOLD_CI_TOKEN }}
           pulp-url: ${{ secrets.PULP_URL }}
           pulp-user: ${{ secrets.PULP_USER }}
