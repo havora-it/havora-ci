@@ -1,12 +1,68 @@
+# Wiederverwendbarer Workflow für Modul-Repos (ADR 0045). Aufruf, sobald
+# freehold-ci öffentlich ist (Forgejo lädt Workflows anderer Repos nur aus
+# öffentlichen Repos):
+#
+#   jobs:
+#     test:
+#       uses: freehold-office/freehold-ci/.forgejo/workflows/module-test.yml@v1
+#       with:
+#         core-ref: v0.138.0
+#       secrets: inherit
+#
+# Bis dahin binden die Repos die Composite-Action module-test direkt ein
+# (README, „Modul-CI“); beide Wege führen dieselben Schritte aus.
 name: Modultest (wiederverwendbar)
 on:
   workflow_call:
     inputs:
-      probe:
+      core-ref:
+        description: Version von freehold-core (Tag, Branch oder Commit) für Testkit und Renderer
         type: string
-        default: "x"
+        required: true
+      ci-ref:
+        description: Version von freehold-ci für module-test und publish (wie die Aufruf-Version)
+        type: string
+        default: v1
+      quadlet-dirs:
+        type: string
+        default: module/quadlet
+      version-bump-ignore:
+        type: string
+        default: ""
+    secrets:
+      FREEHOLD_CI_TOKEN:
+        required: true
+      PULP_URL:
+        required: false
+      PULP_USER:
+        required: false
+      PULP_PASSWORD:
+        required: false
+      PULP_SIGNING_SERVICE:
+        required: false
+
 jobs:
   test:
     runs-on: debian-13
     steps:
-      - run: echo "probe ${{ inputs.probe }}"; cat /etc/os-release | head -2
+      - uses: https://code.bashclub.org/bashclub/ci-tools/setup-distro@v1
+      - uses: actions/checkout@v4
+      - name: freehold-ci holen (${{ inputs.ci-ref }})
+        env:
+          TOKEN: ${{ secrets.FREEHOLD_CI_TOKEN }}
+          REF: ${{ inputs.ci-ref }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::Org-Secret FREEHOLD_CI_TOKEN fehlt"; exit 1; fi
+          auth=$(printf 'ci:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" clone -q --depth 1 -b "$REF" \
+            https://code.bashclub.org/freehold-office/freehold-ci.git .freehold-ci
+      - uses: ./.freehold-ci/module-test
+        with:
+          core-ref: ${{ inputs.core-ref }}
+          token: ${{ secrets.FREEHOLD_CI_TOKEN }}
+          quadlet-dirs: ${{ inputs.quadlet-dirs }}
+          version-bump-ignore: ${{ inputs.version-bump-ignore }}
+          pulp-url: ${{ secrets.PULP_URL }}
+          pulp-user: ${{ secrets.PULP_USER }}
+          pulp-password: ${{ secrets.PULP_PASSWORD }}
+          signing-service: ${{ secrets.PULP_SIGNING_SERVICE }}

@@ -31,6 +31,47 @@ In der CI eines Modul-Repos (Runner mit Debian und podman; solange die Repos pri
 
 Rückgabe 0 ohne Fehler (Warnungen erlaubt), 1 mit Fehlern.
 
+## Modul-CI (`module-test/`, `.forgejo/workflows/module-test.yml`, ADR 0045)
+
+Die CI aller Modul-Repos in einem Baustein: freehold-core in der Version `core-ref` holen, `testkit/module-ci.sh` aus havora-core-testkit (Lint, pytest, Paketbau, lintian, Installationstest), Quadlet-Lint, Modulvertrag (`havora module lint` mit demselben Core), Versionssprung im Pull Request und Veröffentlichung nach `havora-testing` bei Push auf `main`.
+
+Solange freehold-ci privat ist, lädt Forgejo weder Actions noch Workflows aus diesem Repo über `uses:` (Workflows anderer Repos nur aus öffentlichen Repos). Die Modul-Repos holen freehold-ci deshalb mit `FREEHOLD_CI_TOKEN` und binden die Composite-Action lokal ein – das ist der ganze `test.yml`:
+
+```yaml
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: debian-13
+    steps:
+      - uses: https://code.bashclub.org/bashclub/ci-tools/setup-distro@v1
+      - uses: actions/checkout@v4
+      - name: freehold-ci holen
+        env:
+          TOKEN: ${{ secrets.FREEHOLD_CI_TOKEN }}
+        run: |
+          auth=$(printf 'ci:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" clone -q --depth 1 -b v1 \
+            https://code.bashclub.org/freehold-office/freehold-ci.git .freehold-ci
+      - uses: ./.freehold-ci/module-test
+        with:
+          core-ref: v0.138.0
+          token: ${{ secrets.FREEHOLD_CI_TOKEN }}
+          pulp-url: ${{ secrets.PULP_URL }}
+          pulp-user: ${{ secrets.PULP_USER }}
+          pulp-password: ${{ secrets.PULP_PASSWORD }}
+          signing-service: ${{ secrets.PULP_SIGNING_SERVICE }}
+```
+
+Ist freehold-ci öffentlich, schrumpft das auf `uses: freehold-office/freehold-ci/.forgejo/workflows/module-test.yml@v1` mit `core-ref` und `secrets: inherit`.
+
+**Versionen (Pinning):** Repos nennen freehold-ci über die Hauptversion (`-b v1`) und freehold-core über eine feste Version (`core-ref`). Inkompatible Änderungen an `module-test` bekommen eine neue Hauptversion (`v2`), die alte bleibt bestehen, bis alle Repos umgestellt sind. `core-ref` hebt jedes Repo selbst per PR an; ein neues Testkit bricht so keine fremde CI.
+
+Was ein Repo beisteuert: `tests/ci-packages` (weitere Debian-Pakete), `tests/install-check.sh` (eigene Prüfungen nach der Installation), Eingaben `quadlet-dirs` und `version-bump-ignore`.
+
 ## Pakete veröffentlichen (`publish/`)
 
 Composite-Action für die Modul-Repos: lädt die gebauten deb-Pakete nach jedem Push auf `main` in das Pulp-Repository `havora-testing`, Suite `trixie`, signiert mit dem bashclub-Schlüssel. **Übergang**, bis `apt.havora-it.de` steht; Paketquelle siehe `freehold-docs/architektur/repos.md` („apt-Repo“).
