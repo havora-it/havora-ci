@@ -31,7 +31,7 @@ In der CI eines Modul-Repos (Runner mit Debian und podman; solange die Repos pri
 
 Rückgabe 0 ohne Fehler (Warnungen erlaubt), 1 mit Fehlern.
 
-## Modul-CI (`module-test/`, `.forgejo/workflows/module-test.yml`, ADR 0045)
+## Modul-CI (`module-test/`, `workflows/module-test.yml`, ADR 0045)
 
 Die CI aller Modul-Repos in einem Baustein: freehold-core in der Version `core-ref` holen, `testkit/module-ci.sh` aus havora-core-testkit (Lint, pytest, Paketbau, lintian, Installationstest), Quadlet-Lint, Modulvertrag (`havora module lint` mit demselben Core), Versionssprung im Pull Request und Veröffentlichung nach `havora-testing` bei Push auf `main`.
 
@@ -66,7 +66,7 @@ jobs:
           signing-service: ${{ secrets.PULP_SIGNING_SERVICE }}
 ```
 
-Ist freehold-ci öffentlich, schrumpft das auf `uses: freehold-office/freehold-ci/.forgejo/workflows/module-test.yml@v1` mit `core-ref` und `secrets: inherit`.
+Ist freehold-ci öffentlich, schrumpft das auf `uses: freehold-office/freehold-ci/workflows/module-test.yml@v1` mit `core-ref` und `secrets: inherit`.
 
 **Versionen (Pinning):** Repos nennen freehold-ci über die Hauptversion (`-b v1`) und freehold-core über eine feste Version (`core-ref`). Inkompatible Änderungen an `module-test` bekommen eine neue Hauptversion (`v2`), die alte bleibt bestehen, bis alle Repos umgestellt sind. `core-ref` hebt jedes Repo selbst per PR an; ein neues Testkit bricht so keine fremde CI.
 

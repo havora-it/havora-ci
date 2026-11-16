@@ -4,10 +4,13 @@
 #
 #   jobs:
 #     test:
-#       uses: freehold-office/freehold-ci/.forgejo/workflows/module-test.yml@v1
+#       uses: freehold-office/freehold-ci/workflows/module-test.yml@v1
 #       with:
 #         core-ref: v0.138.0
 #       secrets: inherit
+#
+# Liegt bewusst nicht unter .forgejo/workflows: Forgejo startete die Datei
+# dort bei jedem Push dieses Repos und meldete einen Fehlschlag.
 #
 # Bis dahin binden die Repos die Composite-Action module-test direkt ein
 # (README, „Modul-CI“); beide Wege führen dieselben Schritte aus.
