@@ -1,0 +1,13 @@
+{
+  "default": [{"type": "insecureAcceptAnything"}],
+  "transports": {
+    "docker": {
+      "registry.havora-it.de": [{
+        "type": "sigstoreSigned",
+        "keyPath": "/usr/share/havora/keys/havora-cosign.pub",
+        "signedIdentity": {"type": "matchRepository"}
+      }]
+    },
+    "docker-daemon": {"": [{"type": "reject"}]}
+  }
+}

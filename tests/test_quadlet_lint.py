@@ -84,3 +84,10 @@ def test_own_images():
     assert lint.own_image("docker.io/library/nginx:1.28", "havora-probe-web") is None
     assert lint.own_image("registry.havora-it.de/havora-samba:4.24", "havora-identity-samba")[0] == "WARNUNG"
     assert "passt nicht" in lint.own_image("registry.havora-it.de/havora-mail/stalwart:0.13", "havora-identity-samba")[1]
+
+
+def test_multiline_jinja_comment():
+    text = "{#- Kommentar\n    über mehrere Zeilen -#}\n{% set a = [1,\n  2] -%}\n[Pod]\nPodName=x\n"
+    assert "Kommentar" not in lint.plain(text)
+    assert "set a" not in lint.plain(text)
+    assert lint.parse(text) == [(6, "Pod", "PodName", "x")]

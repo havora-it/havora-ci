@@ -32,6 +32,93 @@ In der CI eines Modul-Repos (Runner mit Debian und podman; solange die Repos pri
 
 Rückgabe 0 ohne Fehler (Warnungen erlaubt), 1 mit Fehlern.
 
+## Pakete veröffentlichen (`publish/`)
+
+Composite-Action für die Modul-Repos: lädt die gebauten deb-Pakete nach jedem Push auf `main` in das Pulp-Repository `havora-testing`, Suite `trixie`, signiert mit dem bashclub-Schlüssel. **Übergang**, bis `apt.havora-it.de` steht; Paketquelle siehe `freehold-docs/architektur/repos.md` („apt-Repo“).
+
+Solange freehold-ci privat ist, lädt Forgejo die Action nicht über die URL (403, der ganze Job scheitert schon beim Start). Die Repos holen freehold-ci deshalb mit `FREEHOLD_CI_TOKEN` und binden die Action lokal ein:
+
+```yaml
+      - name: freehold-ci holen (Veröffentlichung)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.FREEHOLD_CI_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::Org-Secret FREEHOLD_CI_TOKEN fehlt"; exit 1; fi
+          auth=$(printf 'ci:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" clone -q --depth 1 -b main \
+            https://code.bashclub.org/freehold-office/freehold-ci.git .freehold-ci
+      - name: Veröffentlichen (havora-testing)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: ./.freehold-ci/publish
+        with:
+          pulp-url: ${{ secrets.PULP_URL }}
+          pulp-user: ${{ secrets.PULP_USER }}
+          pulp-password: ${{ secrets.PULP_PASSWORD }}
+          signing-service: ${{ secrets.PULP_SIGNING_SERVICE }}
+```
+
+Ist freehold-ci öffentlich, reicht `uses: https://code.bashclub.org/freehold-office/freehold-ci/publish@main`.
+
+- Pakete: Glob `packages`, Vorgabe `/havora-*.deb` (dort legt `tests/ci.sh` sie mit `dpkg-buildpackage` ab).
+- `publish/check.sh` bricht ab, wenn ein Secret fehlt (nennt die fehlenden), wenn ein Branding-Paket (`havora-brand*`) dabei ist (Marke nicht eingetragen, Repo öffentlich erreichbar) oder wenn `bashclub/ci-tools` `pulp-publish@v1` den Parameter `deb-repository` noch nicht kennt – sonst landeten die Pakete im bashclub-Repository `deb-testing`.
+- **Kanal-Sperre (Testmodule):** Trägt ein Paket das Feld `Havora-Channel` (in `debian/control` als `XB-Havora-Channel: testing`), bricht `check.sh` ab, sobald `deb-repository` nicht `havora-<kanal>` ist. So kommt ein Testmodul wie `havora-books` nur nach `havora-testing`, nie nach stable bzw. in einen Release. Eine künftige Freigabe nach stable (promote) muss Pakete mit diesem Feld ebenso auslassen; Pulp führt es als `custom_fields`. Lintian braucht dazu im Modul `debian/<paket>.lintian-overrides` mit `<paket>: unknown-field Havora-Channel`.
+- **Jede Version nur einmal:** `check.sh` fragt die Pulp-API (lesend, mit denselben Zugangsdaten) für jedes Paket ab, ob `<paket>_<version>_<arch>` schon in der aktuellen Version des Repositorys liegt. Solche Pakete bleiben draußen (`::notice::`, bei anderem Inhalt `::warning::` mit dem Hinweis, die Version zu erhöhen); die CI bleibt grün. Sind alle Pakete schon da, entfällt der Upload-Schritt ganz. Grund: Pulp ersetzt beim Hochladen ein Paket gleicher Version durch die neuen Bytes – apt-Caches und Clients scheitern dann an Größe/Hash, und gleiche Version mit anderem Inhalt bricht den apt-Vertrag.
+- Geprüft wird das Repository, nicht jede Suite aus `deb-dists` einzeln (Release-Komponenten darf der CI-Nutzer nicht lesen). Kommt eine Suite dazu, erreicht sie erst die nächste neue Version.
+- Abbruch statt Upload, wenn Pulp nicht lesbar ist oder das Repository fehlt.
+- Hochladen und Publikation macht `bashclub/ci-tools` `pulp-publish` (`deb-repository: havora-testing`).
+
+## Versionssprung (`lint/version-bump.sh`)
+
+Warnung im Pull Request (Rückgabe immer 0), wenn sich Dateien ändern, die ins Paket gehen, die Version aber gleich bleibt – ohne neue Version veröffentlicht `publish/` nichts. Version aus der ersten Zeile von `debian/changelog`, sonst `paket/VERSION`. Nicht als Paketdateien gelten `.forgejo/`, `tests/`, `docs/`, `debian/changelog`, `README*`, `LICENSE`, `.gitignore`, `.gitattributes` und `*.md` im Wurzelverzeichnis; weitere per `VERSION_BUMP_IGNORE` (regulärer Ausdruck).
+
+```yaml
+      - name: Versionssprung (freehold-ci, nur Warnung)
+        if: github.event_name == 'pull_request'
+        env:
+          TOKEN: ${{ secrets.FREEHOLD_CI_TOKEN }}
+        run: |
+          auth=$(printf 'ci:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" clone -q --depth 1 -b main \
+            https://code.bashclub.org/freehold-office/freehold-ci.git /tmp/freehold-ci-version
+          sh /tmp/freehold-ci-version/lint/version-bump.sh "${{ github.base_ref }}"
+```
+
+## Modulvertrag (`lint/module-lint.sh`)
+
+Prüft `module.yaml` eines Modul-Repos mit `havora module lint` (ab havora-core 0.39.0): Schema des Modulvertrags, `requires` für genutzte gemeinsame Dienste (`databases` → `db` bzw. `mariadb`, `valkey` → `valkey`), Hooks vorhanden und ausführbar. `requires` wird nur auf Namen geprüft, andere Module braucht der Lint nicht.
+
+havora-core kommt als Clone von `freehold-core` (main) statt aus der Paketquelle havora-testing: So prüft die CI gegen den Kern, der als Nächstes ausgeliefert wird (testing hinkt bis zur Veröffentlichung hinterher), und es braucht keine weiteren Rechte als das Org-Secret `FREEHOLD_CI_TOKEN`, das die Modul-CI schon für freehold-ci nutzt. Fehlende Pakete (python3-yaml, -jsonschema, -jinja2) installiert das Skript als root selbst.
+
+```yaml
+      - name: Modulvertrag (havora module lint, freehold-ci)
+        env:
+          TOKEN: ${{ secrets.FREEHOLD_CI_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::Org-Secret FREEHOLD_CI_TOKEN fehlt"; exit 1; fi
+          auth=$(printf 'ci:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" clone -q --depth 1 -b main \
+            https://code.bashclub.org/freehold-office/freehold-ci.git /tmp/freehold-ci-modlint
+          sh /tmp/freehold-ci-modlint/lint/module-lint.sh module/module.yaml
+```
+
+Lokal mit vorhandenem Checkout: `HAVORA_CORE_SRC=../freehold-core sh ../freehold-ci/lint/module-lint.sh`. Rückgabe 0 ohne Fehler, 1 mit Fehlern, 2 bei fehlenden Voraussetzungen.
+
 ## Tests
 
 `tests/run-in-container.sh`: pyflakes, shellcheck, pytest in `debian:trixie` (`SUITE=…` für andere Versionen).
+
+## Runner mit Podman (`runner/`)
+
+Einrichtung des Org-Runners `freehold-runner-podman` (Labels `podman`, `kvm`) auf pvebuild: Host-Modus mit rootless Podman, Test-Registry als Spiegel mit Signaturprüfung wie in Produktion. Details in [`runner/README.md`](runner/README.md).
+
+## Signiertes Image auspacken (`registry/image-rootfs.sh`)
+
+Für Runner ohne Container-Laufzeit (z. B. `debian-13`): zieht ein Image aus `registry.havora-it.de` mit derselben Signaturregel wie in Produktion (`policy.json`: Standard reject, `sigstoreSigned` + `matchRepository`, Spiegel über `registries.conf`/`registries.d`) per skopeo und packt sein Dateisystem aus. Tests starten das Programm daraus per chroot (z. B. `HAVORA_TEST_CADDY_ROOTFS` in freehold-proxy). Braucht nur skopeo, tar und python3.
+
+```sh
+HAVORA_COSIGN_PUB=/usr/share/havora/keys/havora-cosign.pub HAVORA_MIRRORS=10.91.0.20 \
+  sh registry/image-rootfs.sh havora-proxy/caddy:2.11 /tmp/caddy-rootfs
+```
+
+`HAVORA_MIRRORS`: Spiegel (Test-Registry, selbst signiert), leer = `registry.havora-it.de` direkt. Auf dem Runner `podman` sind beide Variablen gesetzt. Falscher Schlüssel oder fehlende Signatur: Abbruch.

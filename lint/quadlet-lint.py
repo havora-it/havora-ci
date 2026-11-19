@@ -34,6 +34,7 @@ from pathlib import Path
 UNIT_SUFFIXES = (".container", ".pod", ".network", ".volume", ".kube", ".image", ".build")
 JINJA_EXPR = re.compile(r"{{.*?}}")
 JINJA_STMT = re.compile(r"^\s*{[%#].*?[%#]}\s*$")
+JINJA_BLOCK = re.compile(r"{#.*?#}|{%.*?%}", re.S)
 LOOPBACK = (ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128"))
 INTERNAL = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")]
 REQUIRED = (
@@ -52,8 +53,15 @@ OWN_IMAGE = re.compile(r"^havora-([a-z0-9]+)/[a-z0-9][a-z0-9._-]*(:|@|$)")
 QUADLET = ("/usr/libexec/podman/quadlet", "/usr/lib/systemd/system-generators/podman-system-generator")
 
 
+def strip_jinja_blocks(text):
+    """Jinja-Kommentare und -Anweisungen entfernen, auch mehrzeilige; die
+    Zeilenumbrüche bleiben, damit Zeilennummern stimmen."""
+    return JINJA_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
 def parse(text):
     """[(zeile, abschnitt, schlüssel, wert)]; Jinja-Anweisungen und Kommentare übersprungen."""
+    text = strip_jinja_blocks(text)
     entries, section = [], None
     for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
@@ -173,7 +181,7 @@ def lint(path, text):
 
 def plain(text):
     """Jinja grob entfernen, damit Quadlet die Syntax prüfen kann."""
-    lines = [line for line in text.splitlines() if not JINJA_STMT.match(line.strip())]
+    lines = [line for line in strip_jinja_blocks(text).splitlines() if not JINJA_STMT.match(line.strip())]
     return "\n".join(JINJA_EXPR.sub("jinja", line) for line in lines) + "\n"
 
 

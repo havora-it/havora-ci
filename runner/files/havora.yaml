@@ -1,0 +1,8 @@
+# Wie havora-host (freehold-core share/containers/havora.yaml): cosign-
+# Signaturen liegen als Tag sha256-<digest>.sig neben dem Image; jeder
+# Spiegel braucht einen eigenen Eintrag.
+docker:
+  registry.havora-it.de:
+    use-sigstore-attachments: true
+  10.91.0.20:
+    use-sigstore-attachments: true
