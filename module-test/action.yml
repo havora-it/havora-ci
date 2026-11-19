@@ -3,8 +3,8 @@
 # lintian, Installationstest), Quadlet-Lint, Modulvertrag, Versionssprung
 # (Pull Request) und Veröffentlichung (Push auf main).
 #
-# Erwartet freehold-ci unter .freehold-ci im Arbeitsverzeichnis (solange das
-# Repo privat ist, holt der Workflow es mit FREEHOLD_CI_TOKEN; die
+# Erwartet freehold-ci unter .freehold-ci im Arbeitsverzeichnis (solange es
+# ohne Anmeldung nicht abrufbar ist, holt der Workflow es mit FREEHOLD_CI_TOKEN; die
 # Veröffentlichung bindet ./.freehold-ci/publish ein).
 name: havora-module-test
 description: Test, Paketbau und Veröffentlichung eines Havora-Modul-Repos

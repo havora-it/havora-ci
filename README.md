@@ -20,7 +20,7 @@ Erlaubt sind `127.0.0.1`/`::1` und Jinja-Platzhalter als Adresse (rendert `havor
 python3 lint/quadlet-lint.py --dryrun ../freehold-identity/module/quadlet
 ```
 
-In der CI eines Modul-Repos (Runner mit Debian und podman; solange die Repos privat sind, braucht der Clone einen Token mit Leserecht, z. B. `${{ secrets.… }}` im Header):
+In der CI eines Modul-Repos (Runner mit Debian und podman; solange freehold-ci ohne Anmeldung nicht abrufbar ist, braucht der Clone einen Token mit Leserecht, z. B. `${{ secrets.… }}` im Header):
 
 ```yaml
       - name: Quadlet-Lint
@@ -35,7 +35,7 @@ Rückgabe 0 ohne Fehler (Warnungen erlaubt), 1 mit Fehlern.
 
 Die CI aller Modul-Repos in einem Baustein: freehold-core in der Version `core-ref` holen, `testkit/module-ci.sh` aus havora-core-testkit (Lint, pytest, Paketbau, lintian, Installationstest), Quadlet-Lint, Modulvertrag (`havora module lint` mit demselben Core), Versionssprung im Pull Request und Veröffentlichung nach `havora-testing` bei Push auf `main`.
 
-Solange freehold-ci privat ist, lädt Forgejo weder Actions noch Workflows aus diesem Repo über `uses:` (Workflows anderer Repos nur aus öffentlichen Repos). Die Modul-Repos holen freehold-ci deshalb mit `FREEHOLD_CI_TOKEN` und binden die Composite-Action lokal ein – das ist der ganze `test.yml`:
+Forgejo lädt Actions und Workflows anderer Repos über `uses:` nur, wenn sie ohne Anmeldung abrufbar sind. freehold-ci ist seit 2026-11-19 öffentlich, die Organisation `freehold-office` aber noch privat: Ohne Anmeldung antwortet Forgejo für das Repo mit 404. Probe in freehold-vault (Branch `probe-uses`, 2026-11-19): `uses: freehold-office/freehold-ci/workflows/module-test.yml@…` und die URL-Form scheitern sofort beim Anlegen des Laufs. Die Modul-Repos holen freehold-ci deshalb weiter mit `FREEHOLD_CI_TOKEN` und binden die Composite-Action lokal ein – das ist der ganze `test.yml`:
 
 ```yaml
 name: Tests
@@ -66,7 +66,7 @@ jobs:
           signing-service: ${{ secrets.PULP_SIGNING_SERVICE }}
 ```
 
-Ist freehold-ci öffentlich, schrumpft das auf `uses: freehold-office/freehold-ci/workflows/module-test.yml@v1` mit `core-ref` und `secrets: inherit`.
+Ist auch die Organisation öffentlich (freehold-ci ohne Anmeldung abrufbar), schrumpft das auf `uses: freehold-office/freehold-ci/workflows/module-test.yml@v1` mit `core-ref` und `secrets: inherit`. Die Composite-Action allein per URL reicht nicht: Sie bindet für die Veröffentlichung `./.freehold-ci/publish` ein und braucht dafür den Clone.
 
 **Versionen (Pinning):** Repos nennen freehold-ci über die Hauptversion (`-b v1`) und freehold-core über eine feste Version (`core-ref`). Inkompatible Änderungen an `module-test` bekommen eine neue Hauptversion (`v2`), die alte bleibt bestehen, bis alle Repos umgestellt sind. `core-ref` hebt jedes Repo selbst per PR an; ein neues Testkit bricht so keine fremde CI.
 
@@ -76,7 +76,7 @@ Was ein Repo beisteuert: `tests/ci-packages` (weitere Debian-Pakete), `tests/ins
 
 Composite-Action für die Modul-Repos: lädt die gebauten deb-Pakete nach jedem Push auf `main` in das Pulp-Repository `havora-testing`, Suite `trixie`, signiert mit dem bashclub-Schlüssel. **Übergang**, bis `apt.havora-it.de` steht; Paketquelle siehe `freehold-docs/architektur/repos.md` („apt-Repo“).
 
-Solange freehold-ci privat ist, lädt Forgejo die Action nicht über die URL (403, der ganze Job scheitert schon beim Start). Die Repos holen freehold-ci deshalb mit `FREEHOLD_CI_TOKEN` und binden die Action lokal ein:
+Solange freehold-ci ohne Anmeldung nicht abrufbar ist (Repo öffentlich, Organisation privat), lädt Forgejo die Action nicht über die URL (der ganze Job scheitert schon beim Start). Die Repos holen freehold-ci deshalb mit `FREEHOLD_CI_TOKEN` und binden die Action lokal ein:
 
 ```yaml
       - name: freehold-ci holen (Veröffentlichung)
@@ -98,7 +98,7 @@ Solange freehold-ci privat ist, lädt Forgejo die Action nicht über die URL (40
           signing-service: ${{ secrets.PULP_SIGNING_SERVICE }}
 ```
 
-Ist freehold-ci öffentlich, reicht `uses: https://code.bashclub.org/freehold-office/freehold-ci/publish@main`.
+Ist freehold-ci ohne Anmeldung abrufbar, reicht `uses: https://code.bashclub.org/freehold-office/freehold-ci/publish@main`.
 
 - Pakete: Glob `packages`, Vorgabe `/havora-*.deb` (dort legt `tests/ci.sh` sie mit `dpkg-buildpackage` ab).
 - `publish/check.sh` bricht ab, wenn ein Secret fehlt (nennt die fehlenden), wenn ein Branding-Paket (`havora-brand*`) dabei ist (Marke nicht eingetragen, Repo öffentlich erreichbar) oder wenn `bashclub/ci-tools` `pulp-publish@v1` den Parameter `deb-repository` noch nicht kennt – sonst landeten die Pakete im bashclub-Repository `deb-testing`.

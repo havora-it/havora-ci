@@ -1,6 +1,6 @@
 # Wiederverwendbarer Workflow für Modul-Repos (ADR 0046). Aufruf, sobald
-# freehold-ci öffentlich ist (Forgejo lädt Workflows anderer Repos nur aus
-# öffentlichen Repos):
+# freehold-ci ohne Anmeldung abrufbar ist (Repo öffentlich und Organisation
+# freehold-office öffentlich; Forgejo lädt Workflows anderer Repos nur so):
 #
 #   jobs:
 #     test:
