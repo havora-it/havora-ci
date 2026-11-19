@@ -1,0 +1,81 @@
+# CI eines Modul-Repos in einem Schritt (ADR 0046): freehold-core in der
+# angegebenen Version holen, testkit/module-ci.sh (Lint, pytest, Paketbau,
+# lintian, Installationstest), Quadlet-Lint, Modulvertrag, Versionssprung
+# (Pull Request) und Veröffentlichung (Push auf main).
+#
+# Erwartet freehold-ci unter .freehold-ci im Arbeitsverzeichnis (solange es
+# ohne Anmeldung nicht abrufbar ist, holt der Workflow es mit FREEHOLD_CI_TOKEN; die
+# Veröffentlichung bindet ./.freehold-ci/publish ein).
+name: havora-module-test
+description: Test, Paketbau und Veröffentlichung eines Havora-Modul-Repos
+inputs:
+  core-ref:
+    description: >-
+      Version von freehold-core (Tag, Branch oder Commit), aus der Testkit,
+      Renderer und havora.safefs kommen. Fest pro Repo, Anhebung per PR
+    required: true
+  token:
+    description: Secret FREEHOLD_CI_TOKEN (Leserecht auf freehold-core)
+    required: true
+  quadlet-dirs:
+    description: Verzeichnisse für den Quadlet-Lint (leer = keiner)
+    default: module/quadlet
+  version-bump-ignore:
+    description: Regulärer Ausdruck für Pfade außerhalb des Pakets (Versionssprung)
+    default: ""
+  pulp-url:        { description: "Secret PULP_URL", default: "" }
+  pulp-user:       { description: "Secret PULP_USER", default: "" }
+  pulp-password:   { description: "Secret PULP_PASSWORD", default: "" }
+  signing-service: { description: "Secret PULP_SIGNING_SERVICE", default: "" }
+runs:
+  using: composite
+  steps:
+    - name: freehold-core holen (Testkit, ${{ inputs.core-ref }})
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+        REF: ${{ inputs.core-ref }}
+      run: |
+        if [ -z "$TOKEN" ]; then echo "::error::Org-Secret FREEHOLD_CI_TOKEN fehlt (Leserecht auf freehold-core)"; exit 1; fi
+        auth=$(printf 'ci:%s' "$TOKEN" | base64 -w0)
+        rm -rf /tmp/freehold-core && git init -q /tmp/freehold-core
+        git -C /tmp/freehold-core -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 \
+          https://code.bashclub.org/freehold-office/freehold-core.git "$REF"
+        git -C /tmp/freehold-core checkout -q FETCH_HEAD
+        git -C /tmp/freehold-core log --oneline -1
+        test -f /tmp/freehold-core/testkit/module-ci.sh \
+          || { echo "::error::freehold-core $REF hat kein Testkit (ab havora-core 0.139.0)"; exit 1; }
+    - name: Lint, Tests, Paketbau, Installationstest (Testkit)
+      shell: bash
+      env:
+        HAVORA_CORE_SRC: /tmp/freehold-core
+      run: sh /tmp/freehold-core/testkit/module-ci.sh .
+    - name: Quadlet-Lint
+      if: inputs.quadlet-dirs != ''
+      shell: bash
+      env:
+        DIRS: ${{ inputs.quadlet-dirs }}
+      run: |
+        DEBIAN_FRONTEND=noninteractive apt-get install -qq -y --no-install-recommends podman >/dev/null
+        # shellcheck disable=SC2086
+        python3 "${{ forgejo.action_path }}/../lint/quadlet-lint.py" --dryrun $DIRS
+    - name: Modulvertrag (havora module lint)
+      shell: bash
+      env:
+        HAVORA_CORE_SRC: /tmp/freehold-core
+      run: sh "${{ forgejo.action_path }}/../lint/module-lint.sh" module/module.yaml
+    - name: Versionssprung (nur Warnung)
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        VERSION_BUMP_IGNORE: ${{ inputs.version-bump-ignore }}
+        BASE: ${{ github.base_ref }}
+      run: sh "${{ forgejo.action_path }}/../lint/version-bump.sh" "$BASE"
+    - name: Veröffentlichen (havora-testing)
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: ./.freehold-ci/publish
+      with:
+        pulp-url: ${{ inputs.pulp-url }}
+        pulp-user: ${{ inputs.pulp-user }}
+        pulp-password: ${{ inputs.pulp-password }}
+        signing-service: ${{ inputs.signing-service }}
