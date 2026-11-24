@@ -91,3 +91,20 @@ def test_multiline_jinja_comment():
     assert "Kommentar" not in lint.plain(text)
     assert "set a" not in lint.plain(text)
     assert lint.parse(text) == [(6, "Pod", "PodName", "x")]
+
+
+def test_trailing_quote_in_health_cmd():
+    # havora-books 0.1.0: Quadlet (Podman 5.4.2) machte daraus bun -e "fetch(…) ohne Ende
+    broken = 'HealthCmd=bun -e "fetch(\'http://127.0.0.1:3000/\').then(r => process.exit(r.ok ? 0 : 1))"'
+    found = run(GOOD.replace("HealthCmd=true", broken))
+    assert len(found) == 1 and found[0][0] == "FEHLER" and "Unterminated" in found[0][1]
+    assert run(GOOD.replace("HealthCmd=true", 'HealthStartupCmd=curl -f "http://x/"\nHealthCmd=true'))[0][0] == "FEHLER"
+    # Fix aus 0.1.1: außen ', innen "
+    fixed = 'HealthCmd=bun -e \'fetch("http://127.0.0.1:3000/").then(r=>process.exit(r.ok?0:1))\''
+    assert run(GOOD.replace("HealthCmd=true", fixed)) == []
+    for value in ('sh -c "test -f /x" && true', '"sh -c true"', "curl -f http://x/"):
+        assert lint.trailing_quote("HealthCmd", value) is None, value
+    for value in ('echo "a" "b"', '"a" "b"', 'echo x"'):
+        assert lint.trailing_quote("HealthCmd", value)[0] == "FEHLER", value
+    # wortgetrennte Schlüssel behandelt Quadlet richtig
+    assert run(GOOD.replace("HealthCmd=true", 'HealthCmd=true\nExec=sh -c "echo hi"\nLabel=a="b c"')) == []

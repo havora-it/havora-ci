@@ -11,6 +11,7 @@ Prüft die Quadlet-Units der Modulpakete schon im Build, auch als Jinja-Template
 | `PublishPort` | ohne Adresse (= alle), `0.0.0.0`, `[::]`, öffentliche Adresse | feste RFC-1918/ULA-Adresse (besser gerendert: `facts.service_ip`, `facts.wireguard_ip`) |
 | `Image` | ohne Tag, `latest`, Tag ohne Version (`stable`) | Patch-Tag (`1.2.3`): `podman auto-update` holt so keine Fehlerkorrekturen |
 | Pflicht je Container-Unit | fehlt `HealthCmd`, `Notify=healthy`, `HealthOnFailure=kill`, `Restart=on-failure`, `RestartSec`, `MemoryHigh` oder `MemoryMax` | – |
+| `HealthCmd`, `HealthStartupCmd` | Wert endet mit `"` (außer ganz in `"…"` ohne weitere `"`): Quadlet (Podman 5.4.2) übernimmt den Wert roh und streicht das letzte `"`, die Shell meldet „Unterminated quoted string“, der Container wird nie healthy (havora-books 0.1.0). Ausweg: außen `'`, innen `"` | – |
 | Namensschema (Entscheidung 2026-10-29, `freehold-docs/architektur/repos.md`) | Dateiname ohne `havora-`; `ContainerName`/`NetworkName`/`VolumeName`/`PodName` fehlt oder weicht vom Dateinamen ab (sonst hieße das Objekt `systemd-<datei>`) | Image aus `registry.havora-it.de` nicht unter `havora-<dienst>/<komponente>` oder mit anderem Dienst als im Dateinamen |
 
 Erlaubt sind `127.0.0.1`/`::1` und Jinja-Platzhalter als Adresse (rendert `havora apply` zur internen Adresse), Digests (`@sha256:…`) und Tags aus der Konfiguration. Einmal-Container (`Type=oneshot`, z. B. Provisionierung) sind wie bei `havora apply` von den Pflichtfeldern ausgenommen.

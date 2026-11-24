@@ -16,6 +16,12 @@ Regeln aus CLAUDE.md (Container und Paketierung, Firewall):
   VolumeName/PodName gleich dem Dateinamen; ohne sie hieße das Objekt
   systemd-<datei>. Images der eigenen Registry unter havora-<dienst>/<name>
   (Warnung, auch wenn der Dienst nicht zum Dateinamen passt).
+- HealthCmd=/HealthStartupCmd= dürfen nicht mit " enden: Quadlet (Podman
+  5.4.2) übernimmt den Wert roh und streicht dann das letzte ", die Shell im
+  Container meldet „Unterminated quoted string“ und der Container wird nie
+  healthy (havora-books 0.1.0). Ausweg: außen ' und innen ". Nur ein ganz in
+  "…" gesetzter Wert ohne weitere " geht durch. Wortgetrennte Schlüssel
+  (Exec, Environment, Label, PodmanArgs) sind nicht betroffen.
 - --dryrun: Podmans Quadlet-Generator prüft die Syntax (Jinja vorher grob
   ersetzt: Anweisungen entfernt, Ausdrücke durch einen Platzhalter).
 
@@ -48,6 +54,8 @@ REQUIRED = (
 )
 NAME_KEYS = {".container": ("Container", "ContainerName"), ".network": ("Network", "NetworkName"),
              ".volume": ("Volume", "VolumeName"), ".pod": ("Pod", "PodName")}
+# Rohwerte, bei denen Quadlet (Podman 5.4.2) ein abschließendes " verliert
+RAW_SHELL_KEYS = ("HealthCmd", "HealthStartupCmd")
 OWN_REGISTRY = "registry.havora-it.de/"
 OWN_IMAGE = re.compile(r"^havora-([a-z0-9]+)/[a-z0-9][a-z0-9._-]*(:|@|$)")
 QUADLET = ("/usr/libexec/podman/quadlet", "/usr/lib/systemd/system-generators/podman-system-generator")
@@ -126,6 +134,17 @@ def image(value):
     return None
 
 
+def trailing_quote(key, value):
+    """HealthCmd/HealthStartupCmd mit " am Ende: Quadlet streicht es."""
+    if not value.endswith('"'):
+        return None
+    if value.startswith('"') and value.count('"') == 2:
+        return None  # ganz in "…": Quadlet entfernt beide, wie gewollt
+    return "FEHLER", (f"{key}= endet mit \": Quadlet (Podman 5.4.2) streicht das letzte Anführungszeichen, "
+                      "die Shell meldet „Unterminated quoted string“ und der Container wird nie healthy; "
+                      "außen ' und innen \" setzen oder anders enden lassen")
+
+
 def naming(path, entries):
     """Namensschema: Dateiname mit havora-, Objektname gleich dem Dateinamen."""
     findings, stem = [], path.stem
@@ -166,6 +185,8 @@ def lint(path, text):
             result = publish_port(value)
         elif section in ("Container", "Image", "Pod") and key == "Image":
             result = image(value) or own_image(value, path.stem)
+        elif section == "Container" and key in RAW_SHELL_KEYS:
+            result = trailing_quote(key, value)
         if result:
             findings.append((result[0], f"{path}:{number}", result[1]))
     findings += naming(path, entries)
