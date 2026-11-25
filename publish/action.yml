@@ -1,9 +1,15 @@
 # Havora-deb-Pakete aus einem Repo-Lauf in den Pulp veröffentlichen.
-# Übergang: Repository havora-testing auf dem bashclub-Pulp (Signatur mit
-# dem bashclub-Schlüssel), bis apt.havora-it.de steht. Ablauf:
-# check.sh (Secrets, Paketauswahl, Schutz vor zu alter ci-tools-Version,
-# jede Version nur einmal), dann bashclub/ci-tools pulp-publish – nur wenn
-# mindestens ein Paket neu ist.
+# Zwei Ziele während der Beta (havora-infra, Entscheidung E-28 vom
+# 2026-11-25):
+#  1. alt: Repository havora-testing auf dem bashclub-Pulp (Suite trixie,
+#     bashclub-Schlüssel) – für E2E und Test-VMs auf pvebuild, unverändert;
+#  2. neu: havora-testing auf apt.havora-it.de (Suite trixie-testing,
+#     Havora-Schlüssel, E-5/E-26) – nur, wenn havora-pulp-url gesetzt ist.
+# Ablauf je Ziel: check.sh (Secrets, Paketauswahl, Schutz vor zu alter
+# ci-tools-Version, jede Version nur einmal), dann bashclub/ci-tools
+# pulp-publish – nur wenn mindestens ein Paket neu ist. Das neue Ziel kommt
+# nach dem alten: Ein Fehler dort lässt den Lauf rot werden, das alte Ziel ist
+# dann aber schon veröffentlicht.
 name: havora-publish
 description: Havora-deb-Pakete nach havora-testing veröffentlichen
 inputs:
@@ -20,6 +26,14 @@ inputs:
   pulp-user:       { description: "Secret PULP_USER", default: "" }
   pulp-password:   { description: "Secret PULP_PASSWORD", default: "" }
   signing-service: { description: "Secret PULP_SIGNING_SERVICE (pulp_href des apt-Signing-Service)", default: "" }
+  # Zweites Ziel apt.havora-it.de; leer = übersprungen
+  havora-pulp-url:        { description: "Secret HAVORA_PULP_URL (https://pulp-api.havora-it.de)", default: "" }
+  havora-pulp-user:       { description: "Secret HAVORA_PULP_USER", default: "" }
+  havora-pulp-password:   { description: "Secret HAVORA_PULP_PASSWORD", default: "" }
+  havora-signing-service: { description: "Secret HAVORA_PULP_SIGNING_SERVICE (pulp_href von havora-apt)", default: "" }
+  havora-deb-dists:
+    description: Suite im neuen Ziel (Kanal im Pfad, Suite trixie-<kanal>, E-5)
+    default: trixie-testing
 runs:
   using: composite
   steps:
@@ -50,3 +64,33 @@ runs:
         pulp-user: ${{ inputs.pulp-user }}
         pulp-password: ${{ inputs.pulp-password }}
         signing-service: ${{ inputs.signing-service }}
+    # --- zweites Ziel: apt.havora-it.de ---------------------------------------
+    - name: Neues Ziel (apt.havora-it.de) nicht eingerichtet
+      if: inputs.havora-pulp-url == ''
+      shell: bash
+      run: echo "::notice::HAVORA_PULP_URL leer – Veröffentlichung nach apt.havora-it.de übersprungen"
+    - name: Neues Ziel – Voraussetzungen prüfen, neue Pakete sammeln
+      id: check-havora
+      if: inputs.havora-pulp-url != ''
+      shell: bash
+      env:
+        PULP_URL: ${{ inputs.havora-pulp-url }}
+        PULP_USER: ${{ inputs.havora-pulp-user }}
+        PULP_PASSWORD: ${{ inputs.havora-pulp-password }}
+        PULP_SIGNING_SERVICE: ${{ inputs.havora-signing-service }}
+        PACKAGES: ${{ inputs.packages }}
+        DEB_REPOSITORY: ${{ inputs.deb-repository }}
+        OUT: .havora-publish-neu
+      run: bash "${{ forgejo.action_path }}/check.sh"
+    - if: inputs.havora-pulp-url != '' && steps.check-havora.outputs.publish == 'true'
+      uses: https://code.bashclub.org/bashclub/ci-tools/pulp-publish@v1
+      with:
+        channel: testing
+        dir: .havora-publish-neu
+        deb-repository: ${{ inputs.deb-repository }}
+        deb-dists: ${{ inputs.havora-deb-dists }}
+        rpm-targets: ""
+        pulp-url: ${{ inputs.havora-pulp-url }}
+        pulp-user: ${{ inputs.havora-pulp-user }}
+        pulp-password: ${{ inputs.havora-pulp-password }}
+        signing-service: ${{ inputs.havora-signing-service }}
