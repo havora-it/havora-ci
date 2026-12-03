@@ -18,6 +18,17 @@ Befehle:
                         setzen (skopeo copy mit Signaturprüfung per policy.json)
     images-pruefen LISTE  nur prüfen, dass Digest und Signatur in der Registry
                         liegen (vor dem Veröffentlichen der Pakete)
+    pruefen DIR PFAD SUITE LABEL
+                        von außen prüfen: APT_BASE/PFAD/dists/SUITE/InRelease
+                        mit gpgv, Origin „Havora“, Label LABEL, und jedes Paket
+                        aus DIR (die freigegebenen .deb) steht im Index
+    release REPO DIST LABEL
+                        im Pulp-Repository REPO für die Suite DIST Release-
+                        Inhalt mit Origin „Havora“ und Label LABEL sicherstellen
+                        (wie havora-infra havora-pulp-init): fehlt er, anlegen,
+                        abweichenden Release-Inhalt derselben Suite entfernen
+                        und – falls die Suite schon Pakete hat – neu
+                        veröffentlichen. Idempotent.
 
 Umgebung:
     APT_BASE      Basis der Paketquelle (Standard https://apt.havora-it.de)
@@ -28,6 +39,9 @@ Umgebung:
     POLICY        policy.json mit der cosign-Regel (Standard
                   $HAVORA_POLICY_PRODUCTION bzw. /etc/havora-ci/policy-production.json)
     REGISTRY_USER, REGISTRY_PASSWORD  Zugang zum Setzen der Tags
+    PULP_URL, PULP_USER, PULP_PASSWORD  Pulp-API (für release; Rechte des
+                  Repository-Owners reichen, kein Admin)
+    PULP_SIGNING_SERVICE  pulp_href des Signing Service (für release)
     DRY_RUN=1     nichts schreiben, nur anzeigen
     SKOPEO        Programm (Standard skopeo)
 """
@@ -39,6 +53,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
@@ -237,6 +254,151 @@ def cmd_images(path, check_only):
             os.unlink(auth.name)
 
 
+ORIGIN = "Havora"
+
+
+def cmd_pruefen(src_dir, path, suite, label):
+    keyring = os.environ.get("APT_KEYRING") or fail("APT_KEYRING fehlt")
+    base = os.environ.get("APT_BASE", "https://apt.havora-it.de").rstrip("/")
+    want = set()
+    for f in sorted(os.listdir(src_dir)):
+        if f.endswith(".deb"):
+            fields = subprocess.run(["dpkg-deb", "-f", os.path.join(src_dir, f), "Package", "Version", "Architecture"],
+                                    capture_output=True, text=True, check=True).stdout
+            d = dict(re.findall(r"^([A-Za-z]+): (.*)$", fields, re.M))
+            want.add((d["Package"], d["Version"], d["Architecture"]))
+    tries = int(os.environ.get("PRUEFEN_VERSUCHE", "6"))
+    for attempt in range(1, tries + 1):
+        # Zwischenspeicher vor der Content-App: kurz warten statt sofort scheitern
+        text = verified_release(base, path, suite, keyring)
+        fields = dict(re.findall(r"^([A-Za-z-]+): (.*)$", text, re.M))
+        arches = sorted({a for _, _, a in want} | {"amd64", "all"})
+        index = packages_index(base, path, suite, keyring, arches) if fields.get("Origin") == ORIGIN else {}
+        missing = sorted(want - set(index))
+        if fields.get("Origin") == ORIGIN and fields.get("Label") == label and not missing:
+            print(f"{path}/dists/{suite}: Signatur gültig, Origin {ORIGIN}, Label {label}, {len(want)} Pakete im Index")
+            return
+        problem = (f"Origin {fields.get('Origin')!r}, Label {fields.get('Label')!r}" if fields.get("Label") != label
+                   or fields.get("Origin") != ORIGIN else "fehlt: " + ", ".join(" ".join(k) for k in missing[:10]))
+        if attempt == tries:
+            fail(f"{path}/dists/{suite}: {problem}")
+        print(f"{path}/dists/{suite}: {problem} – Versuch {attempt}/{tries}, warte 20 s")
+        time.sleep(int(os.environ.get("PRUEFEN_PAUSE", "20")))
+
+
+class Pulp:
+    """Kleiner REST-Client für die Pulp-API (Basic Auth)."""
+
+    def __init__(self):
+        url = os.environ.get("PULP_URL") or fail("PULP_URL fehlt")
+        user = os.environ.get("PULP_USER") or fail("PULP_USER fehlt")
+        pw = os.environ.get("PULP_PASSWORD") or fail("PULP_PASSWORD fehlt")
+        self.base = url.rstrip("/")
+        self.auth = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
+        self.timeout = int(os.environ.get("PULP_TASK_TIMEOUT", "600"))
+
+    def call(self, href, body=None):
+        url = href if href.startswith("http") else self.base + href
+        req = urllib.request.Request(url, method="POST" if body is not None else "GET",
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Authorization": self.auth, "User-Agent": "havora-promote/1",
+                                              "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")[:500]
+            if e.code == 403:
+                fail(f"Pulp verweigert {req.get_method()} {href} (403): Rechte des Nutzers reichen nicht – "
+                     f"havora-pulp-init als Admin ausführen lassen. {detail}")
+            fail(f"Pulp {req.get_method()} {href}: HTTP {e.code} {detail}")
+
+    def results(self, href, **query):
+        found, url = [], href + "?" + urllib.parse.urlencode(dict(query, limit=500))
+        while url:
+            page = self.call(url)
+            found += page["results"]
+            url = page.get("next")
+        return found
+
+    def wait(self, task):
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            t = self.call(task)
+            if t["state"] == "completed":
+                return t
+            if t["state"] in ("failed", "canceled"):
+                fail(f"Pulp-Aufgabe {task}: {t['state']} {json.dumps(t.get('error'))}")
+            time.sleep(1)
+        fail(f"Pulp-Aufgabe {task}: nach {self.timeout} s nicht fertig")
+
+
+API = "/pulp/api/v3"
+
+
+def cmd_release(name, dist, label):
+    """Origin Havora und Label im Release der Suite (Logik wie havora-pulp-init).
+
+    Die Publikation nimmt den Release-Inhalt der Suite aus der Repository-
+    Version (publish_upstream_release_fields); ohne ihn schreibt Pulp
+    „Origin: Pulp 3“ ohne Label. Liegt mehr als ein Release-Inhalt für die
+    Suite im Repo, ist die Auswahl nicht festgelegt – deshalb bleibt nur der
+    eigene."""
+    dry = os.environ.get("DRY_RUN")
+    pulp = Pulp()
+    found = pulp.results(f"{API}/repositories/deb/apt/", name=name)
+    if not found:
+        fail(f"Pulp-Repository {name} fehlt (havora-pulp-init)")
+    repo = found[0]
+    if repo.get("publish_upstream_release_fields") is False:
+        fail(f"{name}: publish_upstream_release_fields ist aus – Origin/Label würden ignoriert "
+             "(Admin: pulp deb repository update --publish-upstream-release-fields)")
+
+    def state():
+        version = pulp.call(repo["pulp_href"])["latest_version_href"]
+        rels = pulp.results(f"{API}/content/deb/releases/", repository_version=version, distribution=dist)
+        ours = [r for r in rels if r.get("origin") == ORIGIN and r.get("label") == label]
+        return version, ours, [r for r in rels if r not in ours]
+
+    version, ours, others = state()
+    if ours and not others:
+        print(f"{name} {dist}: Origin {ORIGIN}, Label {label} (vorhanden)")
+        return
+    if dry:
+        print(f"PROBE: {name} {dist}: Release-Inhalt Origin {ORIGIN}, Label {label} "
+              f"{'vorhanden' if ours else 'anlegen'}, {len(others)} abweichende entfernen, neu veröffentlichen")
+        return
+    if not ours:
+        r = pulp.call(f"{API}/content/deb/releases/", {
+            "repository": repo["pulp_href"], "distribution": dist, "codename": dist, "suite": dist,
+            "origin": ORIGIN, "label": label})
+        if "task" in r:
+            pulp.wait(r["task"])
+        else:  # Pulp hat synchron angelegt: dem Repository zuordnen
+            pulp.wait(pulp.call(f"{repo['pulp_href']}modify/", {"add_content_units": [r["pulp_href"]]})["task"])
+        print(f"{name} {dist}: Release-Inhalt Origin {ORIGIN}, Label {label} angelegt")
+        version, ours, others = state()
+        if not ours:
+            fail(f"{name} {dist}: Release-Inhalt nach dem Anlegen nicht in {version}")
+    if others:
+        pulp.wait(pulp.call(f"{repo['pulp_href']}modify/",
+                            {"remove_content_units": [r["pulp_href"] for r in others]})["task"])
+        print(f"{name} {dist}: {len(others)} abweichende Release-Inhalte entfernt")
+        version, ours, others = state()
+        if others:
+            fail(f"{name} {dist}: abweichender Release-Inhalt bleibt in {version}")
+    # Wirkt erst mit der nächsten Publikation; hat die Suite noch keine
+    # Pakete, übernimmt das der Upload danach (pulp-publish)
+    if not pulp.results(f"{API}/content/deb/release_components/", repository_version=version, distribution=dist):
+        print(f"{name} {dist}: noch keine Pakete, wirkt mit der ersten Publikation")
+        return
+    sign = os.environ.get("PULP_SIGNING_SERVICE") or fail("PULP_SIGNING_SERVICE fehlt")
+    task = pulp.call(f"{API}/publications/deb/apt/", {
+        "repository": repo["pulp_href"], "structured": True, "simple": False, "signing_service": sign})["task"]
+    pulp.wait(task)
+    print(f"{name} {dist}: neu veröffentlicht")
+
+
 def main(argv):
     if len(argv) >= 2 and argv[0] == "check":
         debs, images = parse(argv[1])
@@ -245,6 +407,10 @@ def main(argv):
         cmd_debs(argv[1], argv[2])
     elif len(argv) == 2 and argv[0] in ("images", "images-pruefen"):
         cmd_images(argv[1], argv[0] == "images-pruefen")
+    elif len(argv) == 5 and argv[0] == "pruefen":
+        cmd_pruefen(*argv[1:])
+    elif len(argv) == 4 and argv[0] == "release":
+        cmd_release(*argv[1:])
     else:
         print(__doc__)
         return 2

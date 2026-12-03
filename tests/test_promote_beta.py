@@ -151,3 +151,158 @@ def test_images_dry_run_sets_line_tag_by_digest(tmp_path):
     assert not any(" copy " in f" {c} " for c in calls)
     assert f"docker://registry.havora-it.de/havora-proxy/caddy@{DIGEST} docker://registry.havora-it.de/havora-proxy/caddy:2.11" in r.stdout
     assert "--policy /p.json" in r.stdout
+
+
+class FakePulp:
+    """Nachgebildete Pulp-API für promote_beta.py release (nur, was es braucht)."""
+
+    def __init__(self, releases=(), components=(), upstream=True):
+        self.repo = {"pulp_href": "/pulp/api/v3/repositories/deb/apt/r1/", "name": "havora-beta",
+                     "latest_version_href": "/v/1/", "publish_upstream_release_fields": upstream}
+        self.releases = [dict(r, pulp_href=f"/pulp/api/v3/content/deb/releases/{i}/")
+                         for i, r in enumerate(releases)]
+        self.components = list(components)
+        self.calls = []
+        self.version = 1
+
+    def bump(self):
+        self.version += 1
+        self.repo["latest_version_href"] = f"/v/{self.version}/"
+        return {"task": "/pulp/api/v3/tasks/t/"}
+
+    def handle(self, method, path, query, body):
+        self.calls.append((method, path, body))
+        if path == "/pulp/api/v3/repositories/deb/apt/":
+            return {"results": [self.repo] if query.get("name") == ["havora-beta"] else [], "next": None}
+        if path == self.repo["pulp_href"]:
+            return self.repo
+        if path == "/pulp/api/v3/tasks/t/":
+            return {"state": "completed"}
+        if path == "/pulp/api/v3/content/deb/releases/" and method == "GET":
+            dist = query["distribution"][0]
+            return {"results": [r for r in self.releases if r["distribution"] == dist], "next": None}
+        if path == "/pulp/api/v3/content/deb/releases/":
+            new = {k: body[k] for k in ("distribution", "codename", "suite", "origin", "label")}
+            new["pulp_href"] = f"/pulp/api/v3/content/deb/releases/{len(self.releases) + 10}/"
+            self.releases.append(new)
+            return self.bump()
+        if path == self.repo["pulp_href"] + "modify/":
+            gone = set(body.get("remove_content_units", []))
+            self.releases = [r for r in self.releases if r["pulp_href"] not in gone]
+            return self.bump()
+        if path == "/pulp/api/v3/content/deb/release_components/":
+            dist = query["distribution"][0]
+            return {"results": [c for c in self.components if c["distribution"] == dist], "next": None}
+        if path == "/pulp/api/v3/publications/deb/apt/":
+            return {"task": "/pulp/api/v3/tasks/t/"}
+        raise AssertionError(f"unerwartet: {method} {path}")
+
+
+@pytest.fixture
+def pulp_server():
+    import http.server
+    import json
+    import threading
+    import urllib.parse
+
+    servers = []
+
+    def start(fake):
+        class H(http.server.BaseHTTPRequestHandler):
+            def _do(self):
+                assert self.headers["Authorization"].startswith("Basic ")
+                u = urllib.parse.urlsplit(self.path)
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n)) if n else None
+                out = json.dumps(fake.handle(self.command, u.path, urllib.parse.parse_qs(u.query), body)).encode()
+                self.send_response(202 if self.command == "POST" else 200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(out)
+
+            do_GET = do_POST = _do
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        servers.append(srv)
+        return {"PULP_URL": f"http://127.0.0.1:{srv.server_port}", "PULP_USER": "ci-promote",
+                "PULP_PASSWORD": "x", "PULP_SIGNING_SERVICE": "/pulp/api/v3/signing-services/s/"}
+
+    yield start
+    for s in servers:
+        s.shutdown()
+
+
+def posts(fake):
+    return [(p, b) for m, p, b in fake.calls if m == "POST"]
+
+
+def test_release_creates_before_first_upload(pulp_server):
+    fake = FakePulp()
+    r = run(["release", "havora-beta", "trixie-beta", "havora-beta"], env=pulp_server(fake))
+    assert r.returncode == 0, r.stdout + r.stderr
+    (path, body), = posts(fake)  # noch keine Pakete: keine Publikation
+    assert path.endswith("/content/deb/releases/")
+    assert body == {"repository": fake.repo["pulp_href"], "distribution": "trixie-beta",
+                    "codename": "trixie-beta", "suite": "trixie-beta", "origin": "Havora", "label": "havora-beta"}
+    assert "ersten Publikation" in r.stdout
+
+
+def test_release_replaces_default_and_republishes(pulp_server):
+    fake = FakePulp(releases=[{"distribution": "trixie-beta", "codename": "trixie-beta", "suite": "trixie-beta",
+                               "origin": None, "label": None}],
+                    components=[{"distribution": "trixie-beta", "component": "main"}])
+    r = run(["release", "havora-beta", "trixie-beta", "havora-beta"], env=pulp_server(fake))
+    assert r.returncode == 0, r.stdout + r.stderr
+    paths = [p for p, _ in posts(fake)]
+    assert paths == ["/pulp/api/v3/content/deb/releases/", fake.repo["pulp_href"] + "modify/",
+                     "/pulp/api/v3/publications/deb/apt/"]
+    assert [(x["origin"], x["label"]) for x in fake.releases] == [("Havora", "havora-beta")]
+    assert posts(fake)[2][1]["signing_service"] == "/pulp/api/v3/signing-services/s/"
+
+
+def test_release_idempotent(pulp_server):
+    fake = FakePulp(releases=[{"distribution": "trixie-beta", "codename": "trixie-beta", "suite": "trixie-beta",
+                               "origin": "Havora", "label": "havora-beta"}])
+    r = run(["release", "havora-beta", "trixie-beta", "havora-beta"], env=pulp_server(fake))
+    assert r.returncode == 0 and "(vorhanden)" in r.stdout
+    assert posts(fake) == []
+
+
+def test_release_dry_run_writes_nothing(pulp_server):
+    fake = FakePulp()
+    r = run(["release", "havora-beta", "trixie-beta", "havora-beta"], env={**pulp_server(fake), "DRY_RUN": "1"})
+    assert r.returncode == 0 and "PROBE" in r.stdout
+    assert posts(fake) == []
+
+
+def test_release_refuses_without_upstream_fields(pulp_server):
+    fake = FakePulp(upstream=False)
+    r = run(["release", "havora-beta", "trixie-beta", "havora-beta"], env=pulp_server(fake))
+    assert r.returncode == 1 and "publish_upstream_release_fields" in r.stdout
+
+
+def test_pruefen_checks_origin_label_and_index(tmp_path, repo):
+    env, base = repo
+    src = tmp_path / "src"
+    src.mkdir()
+    pool = base / "testing" / "pool" / "main"
+    (src / "havora-core_1.2.0_all.deb").write_bytes((pool / "havora-core_1.2.0_all.deb").read_bytes())
+    fast = {**env, "PRUEFEN_VERSUCHE": "1"}
+    # Quelle der Fixture hat weder Origin noch Label
+    r = run(["pruefen", str(src), "testing", "trixie-testing", "havora-testing"], env=fast)
+    assert r.returncode == 1 and "Origin None" in r.stdout
+    key = tmp_path / "key.asc"
+    dists = base / "testing" / "dists" / "trixie-testing"
+    release = "Origin: Havora\nLabel: havora-testing\n" + (dists / "Release").read_text()
+    (dists / "InRelease").write_bytes(subprocess.run(
+        ["sqop", "inline-sign", "--as=clearsigned", str(key)], input=release.encode(),
+        check=True, capture_output=True).stdout)
+    r = run(["pruefen", str(src), "testing", "trixie-testing", "havora-testing"], env=fast)
+    assert r.returncode == 0, r.stdout + r.stderr
+    (src / "havora-x_9_all.deb").write_bytes(build_deb(tmp_path, "havora-x", "9").read_bytes())
+    r = run(["pruefen", str(src), "testing", "trixie-testing", "havora-testing"], env=fast)
+    assert r.returncode == 1 and "fehlt: havora-x 9 all" in r.stdout

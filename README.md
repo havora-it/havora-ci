@@ -134,7 +134,9 @@ Kanal `beta` auf `apt.havora-it.de` (Suite `trixie-beta`) und die Linien-Tags in
 2. Workflow **Freigabe beta** (`.forgejo/workflows/promote-beta.yml`, nur `workflow_dispatch`) erst mit `probe: true`, dann `false`:
    - `promote_beta.py debs`: holt jedes Paket aus `/testing` bzw. `/thirdparty-testing` (InRelease mit `gpgv` gegen `promote/havora-archive-keyring.gpg`, Hash der Packages-Datei, Hash des Pakets); Pakete mit `Havora-Channel` bleiben draußen.
    - `promote_beta.py images-pruefen`: Digest und Signatur (`sha256-<digest>.sig`) liegen in der Registry – vor dem Veröffentlichen der Pakete.
+   - `promote_beta.py release havora-beta trixie-beta havora-beta`: Release-Inhalt mit Origin `Havora` und Label `havora-beta` im Repository (Logik wie `havora-infra` `havora-pulp-init`, per REST mit den Rechten von `ci-promote`); fehlt er, wird er angelegt, abweichender Release-Inhalt der Suite entfernt und – wenn die Suite schon Pakete hat – neu veröffentlicht. Vor dem Upload, damit schon die erste Publikation Origin und Label trägt; `havora-pulp-init` muss danach nicht mehr laufen. Für stable später mit `havora-stable … havora-stable`.
    - `publish/check.sh` mit `DEB_REPOSITORY=havora-beta`, danach `pulp-publish` mit `deb-dists: trixie-beta`: dieselben Dateien, Pulp erkennt sie am Hash und ordnet sie nur der Suite `trixie-beta` zu.
+   - `promote_beta.py pruefen .havora-beta beta trixie-beta havora-beta`: von außen `InRelease` mit `gpgv`, Origin, Label und jedes freigegebene Paket im Index (wartet kurz, falls ein Zwischenspeicher noch den alten Stand liefert).
    - `promote_beta.py images`: setzt den Linien-Tag per `skopeo copy` (Signaturprüfung mit der Produktions-`policy.json`, ohne Spiegel) auf den Digest der Liste; neu signiert wird nichts.
 3. Rücknahme: Pakete über eine ältere Repository-Version von `havora-beta`; Images mit einer Liste der vorigen Digests.
 
