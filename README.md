@@ -76,7 +76,14 @@ Was ein Repo beisteuert: `tests/ci-packages` (weitere Debian-Pakete), `tests/ins
 
 ## Pakete veröffentlichen (`publish/`)
 
-Composite-Action für die Modul-Repos: lädt die gebauten deb-Pakete nach jedem Push auf `main` in das Pulp-Repository `havora-testing`, Suite `trixie`, signiert mit dem bashclub-Schlüssel. **Übergang**, bis `apt.havora-it.de` steht; Paketquelle siehe `freehold-docs/architektur/repos.md` („apt-Repo“).
+Composite-Action für die Modul-Repos: lädt die gebauten deb-Pakete nach jedem Push auf `main` in das Pulp-Repository `havora-testing`. Während der Beta in **zwei Ziele** (Entscheidung 2026-11-25, `havora-infra` Bauplan E-28):
+
+| Ziel | Suite | Schlüssel | Für | Eingaben |
+|---|---|---|---|---|
+| bashclub-Pulp (alt) | `trixie` | bashclub | E2E und Test-VMs auf pvebuild | `pulp-url`, `pulp-user`, `pulp-password`, `signing-service` |
+| `apt.havora-it.de` (neu) | `trixie-testing` (`havora-deb-dists`, E-5) | Havora (E-26) | Freigabe nach `beta`, später Tester | `havora-pulp-url`, `havora-pulp-user`, `havora-pulp-password`, `havora-signing-service` |
+
+Das neue Ziel läuft nach dem alten und wird übersprungen (`::notice::`), solange `havora-pulp-url` leer ist; die Repos können die Secrets `HAVORA_PULP_*` also schon durchreichen, bevor der neue Pulp steht. Paketquelle siehe `freehold-docs/architektur/repos.md` („apt-Repo“).
 
 Solange freehold-ci ohne Anmeldung nicht abrufbar ist (Repo öffentlich, Organisation privat), lädt Forgejo die Action nicht über die URL (der ganze Job scheitert schon beim Start). Die Repos holen freehold-ci deshalb mit `FREEHOLD_CI_TOKEN` und binden die Action lokal ein:
 
@@ -98,6 +105,10 @@ Solange freehold-ci ohne Anmeldung nicht abrufbar ist (Repo öffentlich, Organis
           pulp-user: ${{ secrets.PULP_USER }}
           pulp-password: ${{ secrets.PULP_PASSWORD }}
           signing-service: ${{ secrets.PULP_SIGNING_SERVICE }}
+          havora-pulp-url: ${{ secrets.HAVORA_PULP_URL }}
+          havora-pulp-user: ${{ secrets.HAVORA_PULP_USER }}
+          havora-pulp-password: ${{ secrets.HAVORA_PULP_PASSWORD }}
+          havora-signing-service: ${{ secrets.HAVORA_PULP_SIGNING_SERVICE }}
 ```
 
 Ist freehold-ci ohne Anmeldung abrufbar, reicht `uses: https://code.bashclub.org/freehold-office/freehold-ci/publish@main`.
@@ -109,6 +120,25 @@ Ist freehold-ci ohne Anmeldung abrufbar, reicht `uses: https://code.bashclub.org
 - Geprüft wird das Repository, nicht jede Suite aus `deb-dists` einzeln (Release-Komponenten darf der CI-Nutzer nicht lesen). Kommt eine Suite dazu, erreicht sie erst die nächste neue Version.
 - Abbruch statt Upload, wenn Pulp nicht lesbar ist oder das Repository fehlt.
 - Hochladen und Publikation macht `bashclub/ci-tools` `pulp-publish` (`deb-repository: havora-testing`).
+
+## Freigabe in den Kanal beta (`promote/`, `freigaben/beta/`)
+
+Kanal `beta` auf `apt.havora-it.de` (Suite `trixie-beta`) und die Linien-Tags in `registry.havora-it.de` bekommen nur Stände aus einem bestandenen Volllauf; frei gibt der Koordinator (Entscheidung 2026-11-25, `havora-infra` Bauplan Abschnitt 3).
+
+1. Freigabeliste aus dem Volllauf als `freigaben/beta/<JJJJ-MM-TT>-<n>.txt` per PR (wer freigibt, steht damit in Git):
+   ```
+   # Volllauf <lauf-id>, freehold-core <commit>
+   deb havora-core 0.140.0 all
+   image havora-proxy/caddy 2.11 sha256:<digest>
+   ```
+2. Workflow **Freigabe beta** (`.forgejo/workflows/promote-beta.yml`, nur `workflow_dispatch`) erst mit `probe: true`, dann `false`:
+   - `promote_beta.py debs`: holt jedes Paket aus `/testing` bzw. `/thirdparty-testing` (InRelease mit `gpgv` gegen `promote/havora-archive-keyring.gpg`, Hash der Packages-Datei, Hash des Pakets); Pakete mit `Havora-Channel` bleiben draußen.
+   - `promote_beta.py images-pruefen`: Digest und Signatur (`sha256-<digest>.sig`) liegen in der Registry – vor dem Veröffentlichen der Pakete.
+   - `publish/check.sh` mit `DEB_REPOSITORY=havora-beta`, danach `pulp-publish` mit `deb-dists: trixie-beta`: dieselben Dateien, Pulp erkennt sie am Hash und ordnet sie nur der Suite `trixie-beta` zu.
+   - `promote_beta.py images`: setzt den Linien-Tag per `skopeo copy` (Signaturprüfung mit der Produktions-`policy.json`, ohne Spiegel) auf den Digest der Liste; neu signiert wird nichts.
+3. Rücknahme: Pakete über eine ältere Repository-Version von `havora-beta`; Images mit einer Liste der vorigen Digests.
+
+Secrets: Org `HAVORA_PULP_URL`, `HAVORA_PULP_SIGNING_SERVICE`, `HAVORA_REGISTRY_USER`/`_PASSWORD`; im Repo `HAVORA_PROMOTE_PULP_USER`/`_PASSWORD` (Pulp-Nutzer `ci-promote`, nur `havora-beta`). Der öffentliche apt-Schlüssel kommt als `promote/havora-archive-keyring.gpg` ins Repo, sobald er erzeugt ist (E-26); bis dahin bricht der Workflow ab.
 
 ## Versionssprung (`lint/version-bump.sh`)
 

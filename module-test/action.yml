@@ -27,6 +27,10 @@ inputs:
   pulp-user:       { description: "Secret PULP_USER", default: "" }
   pulp-password:   { description: "Secret PULP_PASSWORD", default: "" }
   signing-service: { description: "Secret PULP_SIGNING_SERVICE", default: "" }
+  havora-pulp-url:        { description: "Secret HAVORA_PULP_URL (leer = nur altes Ziel)", default: "" }
+  havora-pulp-user:       { description: "Secret HAVORA_PULP_USER", default: "" }
+  havora-pulp-password:   { description: "Secret HAVORA_PULP_PASSWORD", default: "" }
+  havora-signing-service: { description: "Secret HAVORA_PULP_SIGNING_SERVICE", default: "" }
 runs:
   using: composite
   steps:
@@ -79,3 +83,7 @@ runs:
         pulp-user: ${{ inputs.pulp-user }}
         pulp-password: ${{ inputs.pulp-password }}
         signing-service: ${{ inputs.signing-service }}
+        havora-pulp-url: ${{ inputs.havora-pulp-url }}
+        havora-pulp-user: ${{ inputs.havora-pulp-user }}
+        havora-pulp-password: ${{ inputs.havora-pulp-password }}
+        havora-signing-service: ${{ inputs.havora-signing-service }}

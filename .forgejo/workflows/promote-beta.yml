@@ -1,0 +1,67 @@
+# Freigabe in den Kanal beta (havora-infra, Bauplan Abschnitt 3; Entscheidung
+# Thorsten 2026-11-25: nur Stände mit bestandenem Volllauf, Freigabe durch den
+# Koordinator). Nur von Hand: Die Liste liegt per PR unter freigaben/beta/.
+# Ablauf: Liste prüfen → Pakete aus /testing holen und prüfen → Images in der
+# Registry prüfen → Pakete nach havora-beta (Suite trixie-beta) → Linien-Tags
+# auf die Digests der Liste. Mit probe=true wird nichts geschrieben.
+name: Freigabe beta
+on:
+  workflow_dispatch:
+    inputs:
+      liste:
+        description: Freigabeliste, z. B. freigaben/beta/2026-11-28-1.txt
+        required: true
+      probe:
+        description: Nur prüfen und anzeigen (true) oder freigeben (false)
+        default: "true"
+
+jobs:
+  freigabe:
+    # skopeo und die Produktions-policy.json (HAVORA_POLICY_PRODUCTION)
+    runs-on: podman
+    env:
+      LISTE: ${{ inputs.liste }}
+      DRY_RUN: ${{ inputs.probe == 'true' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Liste prüfen
+        run: |
+          case $LISTE in freigaben/beta/*.txt) ;; *) echo "::error::Liste muss unter freigaben/beta/ liegen"; exit 1 ;; esac
+          python3 promote/promote_beta.py check "$LISTE"
+      - name: Pakete holen und prüfen (InRelease, Packages, Paket)
+        id: debs
+        env:
+          APT_KEYRING: promote/havora-archive-keyring.gpg
+        run: python3 promote/promote_beta.py debs "$LISTE" .havora-beta
+      - name: Images prüfen (Digest und Signatur in registry.havora-it.de)
+        run: python3 promote/promote_beta.py images-pruefen "$LISTE"
+      - name: Vorprüfung havora-beta (jede Version nur einmal)
+        id: check
+        if: steps.debs.outputs.debs != '0'
+        env:
+          PULP_URL: ${{ secrets.HAVORA_PULP_URL }}
+          PULP_USER: ${{ secrets.HAVORA_PROMOTE_PULP_USER }}
+          PULP_PASSWORD: ${{ secrets.HAVORA_PROMOTE_PULP_PASSWORD }}
+          PULP_SIGNING_SERVICE: ${{ secrets.HAVORA_PULP_SIGNING_SERVICE }}
+          PACKAGES: .havora-beta/*.deb
+          DEB_REPOSITORY: havora-beta
+          OUT: .havora-beta-neu
+        run: bash publish/check.sh
+      - name: Pakete nach havora-beta
+        if: steps.debs.outputs.debs != '0' && steps.check.outputs.publish == 'true' && inputs.probe != 'true'
+        uses: https://code.bashclub.org/bashclub/ci-tools/pulp-publish@v1
+        with:
+          channel: testing
+          dir: .havora-beta-neu
+          deb-repository: havora-beta
+          deb-dists: trixie-beta
+          rpm-targets: ""
+          pulp-url: ${{ secrets.HAVORA_PULP_URL }}
+          pulp-user: ${{ secrets.HAVORA_PROMOTE_PULP_USER }}
+          pulp-password: ${{ secrets.HAVORA_PROMOTE_PULP_PASSWORD }}
+          signing-service: ${{ secrets.HAVORA_PULP_SIGNING_SERVICE }}
+      - name: Linien-Tags setzen
+        env:
+          REGISTRY_USER: ${{ secrets.HAVORA_REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.HAVORA_REGISTRY_PASSWORD }}
+        run: python3 promote/promote_beta.py images "$LISTE"
