@@ -3,7 +3,8 @@
 # Koordinator). Nur von Hand: Die Liste liegt per PR unter freigaben/beta/.
 # Ablauf: Liste prüfen → Pakete aus /testing holen und prüfen → Images in der
 # Registry prüfen → Pakete nach havora-beta (Suite trixie-beta) → Linien-Tags
-# auf die Digests der Liste. Mit probe=true wird nichts geschrieben.
+# auf die Digests der Liste; Origin/Label im Release setzt der Workflow
+# selbst, danach Prüfung von außen. Mit probe=true wird nichts geschrieben.
 name: Freigabe beta
 on:
   workflow_dispatch:
@@ -47,6 +48,17 @@ jobs:
           DEB_REPOSITORY: havora-beta
           OUT: .havora-beta-neu
         run: bash publish/check.sh
+      # Origin Havora und Label havora-beta im Release (wie havora-infra
+      # havora-pulp-init, Rechte des Repository-Owners ci-promote reichen);
+      # vor dem Upload, damit schon die erste Publikation sie trägt. Bei
+      # probe=true nur Anzeige.
+      - name: Origin und Label in havora-beta
+        env:
+          PULP_URL: ${{ secrets.HAVORA_PULP_URL }}
+          PULP_USER: ${{ secrets.HAVORA_PROMOTE_PULP_USER }}
+          PULP_PASSWORD: ${{ secrets.HAVORA_PROMOTE_PULP_PASSWORD }}
+          PULP_SIGNING_SERVICE: ${{ secrets.HAVORA_PULP_SIGNING_SERVICE }}
+        run: python3 promote/promote_beta.py release havora-beta trixie-beta havora-beta
       - name: Pakete nach havora-beta
         if: steps.debs.outputs.debs != '0' && steps.check.outputs.publish == 'true' && inputs.probe != 'true'
         uses: https://code.bashclub.org/bashclub/ci-tools/pulp-publish@v1
@@ -60,6 +72,11 @@ jobs:
           pulp-user: ${{ secrets.HAVORA_PROMOTE_PULP_USER }}
           pulp-password: ${{ secrets.HAVORA_PROMOTE_PULP_PASSWORD }}
           signing-service: ${{ secrets.HAVORA_PULP_SIGNING_SERVICE }}
+      - name: Kanal beta von außen prüfen (Signatur, Origin, Label, Versionen)
+        if: inputs.probe != 'true'
+        env:
+          APT_KEYRING: promote/havora-archive-keyring.gpg
+        run: python3 promote/promote_beta.py pruefen .havora-beta beta trixie-beta havora-beta
       - name: Linien-Tags setzen
         env:
           REGISTRY_USER: ${{ secrets.HAVORA_REGISTRY_USER }}
