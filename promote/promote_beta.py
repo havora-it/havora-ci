@@ -11,8 +11,10 @@ Befehle:
     check  LISTE        nur Format prüfen
     debs   LISTE OUT    Pakete aus /testing bzw. /thirdparty-testing holen und
                         prüfen (InRelease mit gpgv, Hash der Packages-Datei,
-                        Hash des Pakets); Pakete mit Havora-Channel bleiben
-                        draußen. Hochladen nach havora-beta (Suite trixie-beta)
+                        Hash des Pakets); Pakete mit Havora-Channel testing
+                        oder beta dürfen mit (Entscheidung 2026-12-03), mit
+                        anderem Kanal bleiben sie draußen (Kanal-Sperre).
+                        Hochladen nach havora-beta (Suite trixie-beta)
                         übernimmt danach publish/check.sh + pulp-publish.
     images LISTE        Linien-Tags in der Registry auf die Digests der Liste
                         setzen (skopeo copy mit Signaturprüfung per policy.json)
@@ -157,6 +159,12 @@ def packages_index(base, path, suite, keyring, arches):
     return index
 
 
+# Kanal-Sperre für beta (Entscheidung Thorsten 2026-12-03): Testmodule mit
+# Havora-Channel testing (havora-books, havora-sign, havora-helpdesk) dürfen
+# in die Beta, nie nach stable bzw. in einen Release
+BETA_CHANNELS = ("testing", "beta")
+
+
 def cmd_debs(path, out):
     debs, _ = parse(path)
     keyring = os.environ.get("APT_KEYRING") or fail("APT_KEYRING fehlt (öffentlicher Havora-apt-Schlüssel, E-26)")
@@ -183,11 +191,11 @@ def cmd_debs(path, out):
             f.write(data)
         channel = subprocess.run(["dpkg-deb", "-f", target, "Havora-Channel"],
                                  capture_output=True, text=True).stdout.strip()
-        if channel:
+        if channel and channel not in BETA_CHANNELS:
             os.unlink(target)
             print(f"::notice::{name} {ver}: Havora-Channel {channel}, bleibt draußen (Kanal-Sperre)")
             continue
-        print(f"deb  {name} {ver} {arch} ← {src}")
+        print(f"deb  {name} {ver} {arch} ← {src}" + (f" (Havora-Channel {channel})" if channel else ""))
         n += 1
     gh = os.environ.get("GITHUB_OUTPUT")
     if gh:

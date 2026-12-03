@@ -35,14 +35,18 @@ done
 # Kanal-Sperre: Ein Paket mit dem Feld Havora-Channel (debian/control:
 # XB-Havora-Channel) darf nur in das genannte Repository havora-<kanal>,
 # z. B. Testmodule wie havora-books nur nach havora-testing, nie nach
-# stable bzw. in einen Release. Eine spätere Freigabe (promote) muss solche
-# Pakete ebenso auslassen
+# stable bzw. in einen Release. Ausnahme (Entscheidung 2026-12-03): Kanal
+# testing darf auch nach havora-beta; die Freigabe (promote) lässt sie dafür
+# durch, alle anderen Kanäle aus
 for f in "${debs[@]}"; do
 	channel=$(dpkg-deb -f "$f" Havora-Channel 2>/dev/null || true)
-	if [[ -n $channel && ${DEB_REPOSITORY:-havora-testing} != "havora-$channel" ]]; then
-		echo "::error::$(basename "$f"): nur für havora-$channel (Havora-Channel: $channel), nicht für ${DEB_REPOSITORY:-havora-testing}"
-		exit 1
-	fi
+	repo=${DEB_REPOSITORY:-havora-testing}
+	[[ -z $channel || $repo == "havora-$channel" ]] && continue
+	[[ $channel == testing && $repo == havora-beta ]] && continue
+	allowed="havora-$channel"
+	[[ $channel == testing ]] && allowed="havora-testing oder havora-beta"
+	echo "::error::$(basename "$f"): nur für $allowed (Havora-Channel: $channel), nicht für $repo"
+	exit 1
 done
 
 # pulp-publish@v1 ohne deb-repository würde in deb-testing (bashclub)
