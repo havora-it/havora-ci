@@ -58,7 +58,8 @@ def repo(tmp_path):
     pool = base / "testing" / "pool" / "main"
     pool.mkdir(parents=True)
     stanzas = []
-    for name, ver, ch in [("havora-core", "1.2.0", None), ("havora-books", "0.3.0", "testing")]:
+    for name, ver, ch in [("havora-core", "1.2.0", None), ("havora-books", "0.3.0", "testing"),
+                          ("havora-intern", "0.1.0", "intern")]:
         deb = build_deb(tmp_path, name, ver, ch)
         data = deb.read_bytes()
         (pool / deb.name).write_bytes(data)
@@ -101,16 +102,19 @@ def test_check_ok(tmp_path):
     assert "1 Pakete, 1 Images" in r.stdout
 
 
-def test_debs_fetches_verifies_and_skips_channel(tmp_path, repo):
+def test_debs_fetches_verifies_and_channel_lock(tmp_path, repo):
+    """Kanal testing darf nach beta (Entscheidung 2026-12-03), andere Kanäle nicht."""
     env, _ = repo
     out = tmp_path / "out"
     gh = tmp_path / "gh"
-    liste = write_list(tmp_path, "deb havora-core 1.2.0 all\ndeb havora-books 0.3.0 all\n")
+    liste = write_list(tmp_path, "deb havora-core 1.2.0 all\ndeb havora-books 0.3.0 all\n"
+                                 "deb havora-intern 0.1.0 all\n")
     r = run(["debs", str(liste), str(out)], env={**env, "GITHUB_OUTPUT": str(gh)})
     assert r.returncode == 0, r.stdout + r.stderr
-    assert sorted(p.name for p in out.iterdir()) == ["havora-core_1.2.0_all.deb"]
-    assert "havora-books 0.3.0: Havora-Channel testing" in r.stdout
-    assert gh.read_text() == "debs=1\n"
+    assert sorted(p.name for p in out.iterdir()) == ["havora-books_0.3.0_all.deb", "havora-core_1.2.0_all.deb"]
+    assert "havora-books 0.3.0 all ← testing (Havora-Channel testing)" in r.stdout
+    assert "havora-intern 0.1.0: Havora-Channel intern, bleibt draußen" in r.stdout
+    assert gh.read_text() == "debs=2\n"
 
 
 def test_debs_missing_version_fails(tmp_path, repo):

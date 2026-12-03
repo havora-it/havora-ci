@@ -48,7 +48,7 @@ def build_deb(tmp, name, version, payload="a", channel=None):
     return deb
 
 
-def routes(published=None):
+def routes(published=None, repo="havora-testing"):
     """published: (name, version, sha256) in der aktuellen Repository-Version."""
     r = []
     if published:
@@ -57,7 +57,7 @@ def routes(published=None):
                   {"results": [{"pulp_href": PKG, "sha256": sha}]}))
     r += [
         ("raw/tag/v1/pulp-publish/action.yml", "inputs:\n  deb-repository: {}\n"),
-        ("/repositories/deb/apt/?name=havora-testing",
+        (f"/repositories/deb/apt/?name={repo}",
          {"results": [{"pulp_href": REPO, "latest_version_href": LV}]}),
         ("/repositories/deb/apt/?name=", {"results": []}),
         ("/publications/deb/apt/", {"results": [{"repository_version": LV}]}),
@@ -154,6 +154,22 @@ def test_testing_only_package_never_elsewhere(tmp_path):
     other = build_deb(tmp_path, "havora-x", "1.0.0")
     p, output, copied = run(tmp_path, [other, deb], routes(), DEB_REPOSITORY="havora-stable")
     assert p.returncode == 1
-    assert "::error::havora-books_0.1.0_all.deb: nur für havora-testing" in p.stdout
+    assert "::error::havora-books_0.1.0_all.deb: nur für havora-testing oder havora-beta" in p.stdout
     assert copied == []
     assert output == ""
+
+
+def test_testing_only_package_may_go_to_beta(tmp_path):
+    """Entscheidung 2026-12-03: Testmodule in die Beta, nie nach stable."""
+    deb = build_deb(tmp_path, "havora-books", "0.1.0", channel="testing")
+    p, output, copied = run(tmp_path, [deb], routes(repo="havora-beta"), DEB_REPOSITORY="havora-beta")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert copied == [deb.name]
+
+
+def test_other_channel_not_to_beta(tmp_path):
+    deb = build_deb(tmp_path, "havora-x", "0.1.0", channel="intern")
+    p, output, copied = run(tmp_path, [deb], routes(repo="havora-beta"), DEB_REPOSITORY="havora-beta")
+    assert p.returncode == 1
+    assert "::error::havora-x_0.1.0_all.deb: nur für havora-intern" in p.stdout
+    assert copied == []
