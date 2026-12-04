@@ -26,6 +26,9 @@ jobs:
       LISTE: ${{ inputs.liste }}
       DRY_RUN: ${{ inputs.probe == 'true' && '1' || '' }}
     steps:
+      # node für die Actions, wie in den anderen debian-13-Jobs (Lauf 6510:
+      # „node not found“ bei actions/checkout)
+      - uses: https://code.bashclub.org/bashclub/ci-tools/setup-distro@v1
       - uses: actions/checkout@v4
       - name: Werkzeuge
         run: |
