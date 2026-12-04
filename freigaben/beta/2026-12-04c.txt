@@ -3,6 +3,8 @@
 # - havora-proxy 0.34.2: Die Startseite setzte ihre CSP (form-action 'none')
 #   auch auf die Antworten der Einladung; der Browser blockierte „Passwort
 #   festlegen“ ohne Meldung, also scheiterte jede Einladung (freehold-proxy#52)
+# - havora-identity 0.57.3: Referrer-Policy same-origin; mit no-referrer kam
+#   der POST mit Origin: null und wurde abgewiesen (freehold-identity#81)
 # - havora-core/-host/-standard 0.172.6: facts.service_ip nahm files.address;
 #   der DC lauschte dann auf der Adresse des Dateiservers, dessen Beitritt
 #   scheiterte (freehold-core#176)
@@ -39,7 +41,7 @@ deb havora-files 0.8.0 all
 deb havora-firewall 0.4.1 all
 deb havora-helpdesk 0.3.3 all   # Havora-Channel testing
 deb havora-host 0.172.6 all
-deb havora-identity 0.57.1 all
+deb havora-identity 0.57.3 all
 deb havora-mail 0.52.2 all
 deb havora-mariadb 0.4.0 all
 deb havora-meet 0.4.0 all
