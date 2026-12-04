@@ -221,10 +221,20 @@ def skopeo(*args, write=False):
     if write and os.environ.get("DRY_RUN"):
         print("PROBE:", " ".join(cmd))
         return
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode:
-        fail(f"{' '.join(cmd[:3])} …: {r.stderr.strip()}")
-    return r.stdout
+    # Die Registry bricht TLS-Verbindungen gelegentlich ab („server did not
+    # echo the legacy session ID“, EOF; Läufe 6540/6541): bis zu fünf
+    # Versuche mit wachsender Pause. skopeo copy auf denselben Digest ist
+    # idempotent, eine Wiederholung ist also gefahrlos.
+    tries = int(os.environ.get("SKOPEO_TRIES", "5"))
+    for attempt in range(1, tries + 1):
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if not r.returncode:
+            return r.stdout
+        if attempt < tries:
+            print(f"::warning::{' '.join(cmd[:3])} … Versuch {attempt}/{tries} gescheitert, neuer Versuch: "
+                  f"{r.stderr.strip()[-200:]}")
+            time.sleep(min(5 * attempt, 30))
+    fail(f"{' '.join(cmd[:3])} …: {r.stderr.strip()}")
 
 
 def registries_conf():
