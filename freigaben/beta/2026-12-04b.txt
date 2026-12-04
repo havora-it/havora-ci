@@ -1,0 +1,94 @@
+# Freigabe beta 2026-12-04b (Korrektur zu 2026-12-04)
+# Volllauf beta 2026-12-04 (uebergabe-volllauf-beta-0412): Neuinstallation
+# aus /beta scheiterte, weil havora-db 0.7.1 havora-postgres (= 0.7.1)
+# verlangt, die Liste aber havora-postgres 0.7.0 hatte. Einzige Änderung:
+# havora-postgres 0.7.1 (nur Test-Hilfe geändert). promote_beta.py prüft
+# solche Abhängigkeiten seit freehold-ci#28.
+# Freigabe beta 2026-12-04 (zweite Freigabe, Nachtrag zu 2026-12-03)
+# Neu gegenüber 2026-12-03:
+# - crowdsec und Bouncer aus havora-thirdparty-testing (apt.havora-it.de,
+#   Spiegel von packagecloud, Lauf 9955), damit Neuinstallationen aus /beta
+#   crowdsec aus der Havora-Quelle bekommen (Entscheidung 2026-12-04)
+# - havora-crowdsec 0.6.0 (crowdsec.apt.source, Pin o=Havora 990)
+# - havora-core/-host/-standard 0.172.5 (apply-auto window nimmt crowdsec mit)
+# - Valkey 9.1.4 (CVE-2026-130822, freehold-images#66), havora-db 0.7.1,
+#   havora-helpdesk 0.3.3 (Testdigests)
+# Alles Übrige unverändert aus 2026-12-03.
+deb havora-admin 0.24.0 all
+deb havora-antivirus 0.5.0 all
+deb havora-archive 0.15.1 all
+deb havora-archive-keyring 0.1.0 all
+deb havora-books 0.3.0 all   # Havora-Channel testing
+deb havora-chat 0.12.0 all
+deb havora-cloud 0.13.1 all
+deb havora-core 0.172.5 all
+deb havora-crowdsec 0.6.0 all
+deb havora-db 0.7.1 all
+deb havora-dms 0.13.1 all
+deb havora-docs 0.9.5 all
+deb havora-files 0.8.0 all
+deb havora-firewall 0.4.1 all
+deb havora-helpdesk 0.3.3 all   # Havora-Channel testing
+deb havora-host 0.172.5 all
+deb havora-identity 0.57.1 all
+deb havora-mail 0.52.2 all
+deb havora-mariadb 0.4.0 all
+deb havora-meet 0.4.0 all
+deb havora-pki 0.12.0 all
+deb havora-postgres 0.7.1 all
+deb havora-proxy 0.34.1 all
+deb havora-schema 0.1.3 all   # 0.1.4 (Bündel 1.3.0, Kanal preview) nicht ohne Volllauf
+deb havora-sign 0.3.1 all   # Havora-Channel testing
+deb havora-standard 0.172.5 all
+deb havora-turn 0.3.2 all
+deb havora-valkey 0.4.0 all
+deb havora-vault 0.10.3 all
+deb crowdsec 1.8.2 amd64   # havora-thirdparty-testing
+deb crowdsec-firewall-bouncer-nftables 0.0.38 amd64   # havora-thirdparty-testing
+
+# Images: registry.havora-it.de, Digest des Versions-Tags (Tag in Klammern),
+# cosign-signiert; die Freigabe setzt den Linien-Tag
+# Eigene Images (samadcon, opencloud, stalwart, bulwark, postgres,
+# element-web, asterisk, piler) wurden am 03.12. nach dem Volllauf neu gebaut
+# (gleiche Version, neuer Basis-Stand, Kurztest bestanden); fremde Images per
+# Digest aus images.yaml, unverändert.
+image havora-identity/authelia 4.39 sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54   # 4.39.28
+image havora-vault/vaultwarden 1.37 sha256:efb3cde962015fcc036b2ea625242248611943b27212ebf4392841fb30fad055   # 1.37.4
+image havora-antivirus/clamav 1.5 sha256:739c5ec70212e2d3e0c7719af2fba8776fb435f9932d7d3a3de2a95fcd6adde7   # 1.5.5
+image havora-identity/samadcon 0.6 sha256:d7067d8a8f84303072d753d1b913abad609c15a371d52446d93b17aed8930ab3   # 0.6.27
+image havora-cloud/opencloud 9.1 sha256:277d2d41d9ad0b6505533bf06d3f4a86cee7dd020a57251482a7f324b588c082   # 9.1.1
+image havora-identity/samba 4.25 sha256:8c917e2a75c04e52f23e03156173641970e97f0d1fae0e1bc4a94ff7445a7916   # 4.25.1
+image havora-proxy/caddy 2.11 sha256:b942233bed8a492ecdca7b53f8d3323d66da49cf2e09ea0bb3ff4549e88f6e8d   # 2.11.9
+image havora-mail/stalwart 1.2 sha256:bc75e015ded5f617ef508158922056713fc26d0ed6d045711c6438aa7f771191   # 1.2.1
+image havora-mail/bulwark 1.22 sha256:b8ec9f9f161516fde24b3aa61c4781d4b9d7131e31254bd66e9344ce65767b0b   # 1.22.0
+image havora-db/postgres 18 sha256:ab8c720300a0b19409e9d3758644b6a38722983bea4405fe5f00e9678f3d20b8   # 18-ab8c720300a0
+image havora-db/valkey 9.1 sha256:3ab0eca823ebbf0fe352476ebac330ac9e5f14b592b9a954eab296d341e81b0e   # 9.1.4 (CVE-2026-130822, freehold-images#66)
+image havora-valkey/valkey 9.1 sha256:3ab0eca823ebbf0fe352476ebac330ac9e5f14b592b9a954eab296d341e81b0e   # 9.1.4 (CVE-2026-130822, freehold-images#66)
+image havora-chat/synapse 1.164 sha256:fa4aa980f279bcf26d4e7ecc2a2c9a701c73f2ebe8841da9bdcf3b2fdf693d75   # 1.164.1
+image havora-chat/mas 1.28 sha256:494c67f08ee8344368f4ed336611dea02b26c4e058bf37a212d090d50b612659   # 1.28.0
+image havora-chat/element-web 1.12 sha256:b4ae79221fcdb5ca2c81678ffb3ce3b871ece2898c84649ce5913675e0324eae   # 1.12.36
+image havora-chat/livekit 1.13 sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20   # 1.13.11
+image havora-chat/lk-jwt 0.9 sha256:d210fd778ba38b7e42e6fc64e8a24a7d66ccc3b938fb20d73bd713224af2dfea   # 0.9.0
+image havora-chat/busybox 1.37 sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478   # 1.37.0
+image havora-pki/step-ca 0.30 sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270   # 0.30.2
+image havora-meet/web 11248 sha256:212b46259b7e27625b30d93fa3571deb6b4cae92068d2d1fd820e2fe0bc0b556   # 11248-2
+image havora-meet/prosody 11248 sha256:47a2ac616f9f9daef0513be7561fce75beee7e1ec02c5980fe01cb13cdd4a0a8   # 11248-2
+image havora-meet/jicofo 11248 sha256:cedbfcc5efd987b10a027c941929581ee2a18a846ad11830d83efe8c646b47bd   # 11248-2
+image havora-meet/jvb 11248 sha256:fbee39d421aad572f7050bce15a89c07f524ae01e590c62939b2d6235fdb15ef   # 11248-2
+image havora-meet/jigasi 11248 sha256:d16ae17ebf6612fb87a9f4571b36014b697132ef27f21e510205dda4b1fbb5f3   # 11248-2
+image havora-meet/python 3.14 sha256:3cabfd7d7aaf394e6040e79fa1eec6ca1c52b74ed9188650472695d9a9326999   # 3.14.10
+image havora-meet/asterisk 22 sha256:2ac2dbe129c69b62ff1fdffeb0d52834fb3daf4770e3bf457bdb2f5ec105d019   # 22-2ac2dbe129c6
+image havora-dms/paperless 3.4 sha256:1a08d8dfc2b51a08de09652dd86ad4d0c611c362382f944533ad38b73125fbc4   # 3.4.1
+image havora-dms/tika 3.3 sha256:326b238b37904c94ff61fed87afe0af72e6a29fa715933b10af97b7d56f1d4cb   # 3.3.3.0
+image havora-books/haben 0.11 sha256:5498942599a77df54befa9babcfde95dfa94735aec5a8043a3c664aba794589f   # 0.11.0
+image havora-helpdesk/zammad 7.2 sha256:c3e5395961cbefbd626f852711078a351cd5adb27f57669e8a5fa0e7c7859f95   # 7.2.4 (Sicherheitsupdate, 7 GHSA, nach dem Volllauf; freehold-images#65)
+image havora-helpdesk/valkey 9.1 sha256:3ab0eca823ebbf0fe352476ebac330ac9e5f14b592b9a954eab296d341e81b0e   # 9.1.4 (CVE-2026-130822, freehold-images#66)
+image havora-helpdesk/memcached 1.6 sha256:a395a1bcf5e0e2b0fa4a0142e12b4e24a2320ba4b7c6ffa8655a1a86e8f29dee   # 1.6.45
+image havora-archive/piler 1.4 sha256:ff5ab9a69a7c5e4d2a782f062a01902025be0f0e4b854d6ef147406e03ca2f4d   # 1.4.9
+image havora-archive/mariadb 11.8 sha256:c4124d1afa875e47f2892edf26b482fa54f796e2f342d3717a04ca091a22a9bd   # 11.8.9
+image havora-mariadb/mariadb 11.8 sha256:c4124d1afa875e47f2892edf26b482fa54f796e2f342d3717a04ca091a22a9bd   # 11.8.9
+image havora-archive/manticore 25.0 sha256:4b1595624dbe4a9f917c34e65a06455793fecee15d3b74c4f03c0eb28de7e1c1   # 25.0.0
+
+image havora-cloud/collabora 26.04 sha256:c7415b963e32eb0986a562583f154d36d3d7a461e1ddfb660a95e87094328acb   # 26.04.5.2.1
+image havora-turn/coturn 4.18 sha256:bbefd3e1fdfdc0d58770fe01b581fd8b00d9f3a5580d00acb77cf719a6bc78e3   # 4.18.0
+image havora-dms/gotenberg 8.40 sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996   # 8.40.0
