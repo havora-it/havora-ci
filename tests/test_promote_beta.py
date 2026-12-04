@@ -324,3 +324,27 @@ def test_pruefen_checks_origin_label_and_index(tmp_path, repo):
     (src / "havora-x_9_all.deb").write_bytes(build_deb(tmp_path, "havora-x", "9").read_bytes())
     r = run(["pruefen", str(src), "testing", "trixie-testing", "havora-testing"], env=fast)
     assert r.returncode == 1 and "fehlt: havora-x 9 all" in r.stdout
+
+
+def test_skopeo_retries_transient_errors(tmp_path):
+    """Registry bricht TLS ab: skopeo wird wiederholt, zweiter Versuch gelingt."""
+    import importlib.util
+    import os
+    spec = importlib.util.spec_from_file_location("pb", os.path.join(os.path.dirname(__file__), "..", "promote", "promote_beta.py"))
+    pb = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pb)
+    count = tmp_path / "n"
+    fake = tmp_path / "skopeo"
+    fake.write_text(f"#!/bin/sh\necho x >> {count}\n[ $(wc -l < {count}) -ge 2 ] && echo ok && exit 0\n"
+                    "echo 'tls: server did not echo the legacy session ID' >&2; exit 1\n")
+    fake.chmod(0o755)
+    env = {"SKOPEO": str(fake), "SKOPEO_TRIES": "3"}
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    pb.time.sleep = lambda s: None
+    try:
+        assert pb.skopeo("copy", "a", "b", write=True).strip() == "ok"
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+    assert count.read_text().count("x") == 2
