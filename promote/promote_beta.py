@@ -174,7 +174,19 @@ def cmd_debs(path, out):
     index = {}
     for src in sources:
         p, suite = src.split(":", 1)
-        for key, val in packages_index(base, p, suite, keyring, arches).items():
+        try:
+            found = packages_index(base, p, suite, keyring, arches)
+        except urllib.error.URLError as e:
+            # Eine Quelle, die es (noch) nicht gibt (HTTP 404, im Test eine
+            # fehlende Datei), ist kein Fehler: Fehlt dadurch ein Paket der
+            # Liste, scheitert die Prüfung unten.
+            missing = (e.code == 404 if isinstance(e, urllib.error.HTTPError)
+                       else isinstance(e.reason, FileNotFoundError))
+            if not missing:
+                raise
+            print(f"::warning::{base}/{p}/dists/{suite}/InRelease fehlt (404), Quelle übersprungen")
+            continue
+        for key, val in found.items():
             index.setdefault(key, val)
     os.makedirs(out, exist_ok=True)
     n = 0
