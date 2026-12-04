@@ -18,15 +18,33 @@ on:
 
 jobs:
   freigabe:
-    # skopeo und die Produktions-policy.json (HAVORA_POLICY_PRODUCTION):
-    # derselbe Runner wie der Kopierschritt von freehold-images. Ein Label
-    # „podman“ gibt es nicht; der Lauf blieb sonst endlos in „waiting“.
-    runs-on: ${{ vars.HAVORA_BUILD_RUNNER || 'bashclub-kvm' }}
+    # Container-Runner wie die Modul-Workflows: Werkzeuge (skopeo, jq …)
+    # installiert der Job selbst. Auf dem Build-Runner fehlt skopeo (dort
+    # läuft es nur als Container, Lauf 6504); ein Label „podman“ gibt es nicht.
+    runs-on: debian-13
     env:
       LISTE: ${{ inputs.liste }}
       DRY_RUN: ${{ inputs.probe == 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Werkzeuge
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -qq -y --no-install-recommends \
+            skopeo jq curl gpgv ca-certificates python3 >/dev/null
+      # Produktions-policy wie auf den Kundenservern (havora-host,
+      # share/containers/policy.json): registry.havora-it.de nur mit
+      # cosign-Signatur unseres Schlüssels (promote/havora-cosign.pub, Kopie
+      # aus freehold-core share/keys/), sonst ablehnen
+      - name: Produktions-policy
+        run: |
+          key="$PWD/promote/havora-cosign.pub"
+          jq -n --arg key "$key" '{default: [{type: "reject"}], transports: {docker: {"registry.havora-it.de": [{type: "sigstoreSigned", keyPath: $key, signedIdentity: {type: "matchRepository"}}]}}}' > "$RUNNER_TEMP/policy-production.json"
+          echo "HAVORA_POLICY_PRODUCTION=$RUNNER_TEMP/policy-production.json" >> "$GITHUB_ENV"
+          # cosign-Signaturen liegen als Anhang (.sig-Tag); ohne diese
+          # Einstellung findet skopeo sie nicht („no signature exists“)
+          mkdir -p /etc/containers/registries.d
+          printf 'docker:\n  registry.havora-it.de:\n    use-sigstore-attachments: true\n' > /etc/containers/registries.d/havora.yaml
       - name: Liste prüfen
         run: |
           case $LISTE in freigaben/beta/*.txt) ;; *) echo "::error::Liste muss unter freigaben/beta/ liegen"; exit 1 ;; esac
