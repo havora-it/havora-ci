@@ -18,8 +18,10 @@ on:
 
 jobs:
   freigabe:
-    # skopeo und die Produktions-policy.json (HAVORA_POLICY_PRODUCTION)
-    runs-on: podman
+    # skopeo und die Produktions-policy.json (HAVORA_POLICY_PRODUCTION):
+    # derselbe Runner wie der Kopierschritt von freehold-images. Ein Label
+    # „podman“ gibt es nicht; der Lauf blieb sonst endlos in „waiting“.
+    runs-on: ${{ vars.HAVORA_BUILD_RUNNER || 'bashclub-kvm' }}
     env:
       LISTE: ${{ inputs.liste }}
       DRY_RUN: ${{ inputs.probe == 'true' && '1' || '' }}
