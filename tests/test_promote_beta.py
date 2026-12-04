@@ -117,6 +117,18 @@ def test_debs_fetches_verifies_and_channel_lock(tmp_path, repo):
     assert gh.read_text() == "debs=2\n"
 
 
+def test_debs_skips_missing_source(tmp_path, repo):
+    """Eine Quelle ohne InRelease (thirdparty-testing gibt es öffentlich noch
+    nicht) wird übersprungen; Pakete aus den übrigen Quellen gehen durch."""
+    env, _ = repo
+    env = {**env, "SOURCES": "testing:trixie-testing thirdparty-testing:trixie-testing"}
+    liste = write_list(tmp_path, "deb havora-core 1.2.0 all\n")
+    r = run(["debs", str(liste), str(tmp_path / "out")], env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "thirdparty-testing/dists/trixie-testing/InRelease fehlt" in r.stdout
+    assert "havora-core 1.2.0 all ← testing" in r.stdout
+
+
 def test_debs_missing_version_fails(tmp_path, repo):
     env, _ = repo
     r = run(["debs", str(write_list(tmp_path, "deb havora-core 9.9.9 all\n")), str(tmp_path / "out")], env=env)
