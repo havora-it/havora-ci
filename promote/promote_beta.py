@@ -409,7 +409,12 @@ def cmd_release(name, dist, label):
             fail(f"{name} {dist}: abweichender Release-Inhalt bleibt in {version}")
     # Wirkt erst mit der nächsten Publikation; hat die Suite noch keine
     # Pakete, übernimmt das der Upload danach (pulp-publish)
-    if not pulp.results(f"{API}/content/deb/release_components/", repository_version=version, distribution=dist):
+    # Pakete in der Repository-Version? Über content_summary der Version
+    # (Repository-Owner darf das lesen), nicht über content/deb/
+    # release_components: den Endpunkt verweigert Pulp ci-promote (403,
+    # Lauf 6539)
+    present = pulp.call(version).get("content_summary", {}).get("present", {})
+    if not present.get("deb.package", {}).get("count"):
         print(f"{name} {dist}: noch keine Pakete, wirkt mit der ersten Publikation")
         return
     sign = os.environ.get("PULP_SIGNING_SERVICE") or fail("PULP_SIGNING_SERVICE fehlt")
