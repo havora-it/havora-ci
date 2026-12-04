@@ -407,9 +407,13 @@ def cmd_release(name, dist, label):
         version, ours, others = state()
         if others:
             fail(f"{name} {dist}: abweichender Release-Inhalt bleibt in {version}")
-    # Wirkt erst mit der nächsten Publikation; hat die Suite noch keine
-    # Pakete, übernimmt das der Upload danach (pulp-publish)
-    if not pulp.results(f"{API}/content/deb/release_components/", repository_version=version, distribution=dist):
+    # Wirkt erst mit der nächsten Publikation; hat das Repository noch keine
+    # Pakete, übernimmt das der Upload danach (pulp-publish). Geprüft über
+    # die Pakete der Repository-Version, nicht über release_components: Die
+    # darf ci-upload nicht lesen (403, wie in publish/check.sh)
+    page = pulp.call(f"{API}/content/deb/packages/?" + urllib.parse.urlencode(
+        {"repository_version": version, "limit": 1, "fields": "pulp_href"}))
+    if not page.get("results"):
         print(f"{name} {dist}: noch keine Pakete, wirkt mit der ersten Publikation")
         return
     sign = os.environ.get("PULP_SIGNING_SERVICE") or fail("PULP_SIGNING_SERVICE fehlt")

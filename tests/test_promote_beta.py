@@ -207,8 +207,11 @@ class FakePulp:
             self.releases = [r for r in self.releases if r["pulp_href"] not in gone]
             return self.bump()
         if path == "/pulp/api/v3/content/deb/release_components/":
-            dist = query["distribution"][0]
-            return {"results": [c for c in self.components if c["distribution"] == dist], "next": None}
+            # ci-upload darf Release-Komponenten nicht lesen (Pulp: 403)
+            raise PermissionError(path)
+        if path == "/pulp/api/v3/content/deb/packages/":
+            assert query["repository_version"] == [self.repo["latest_version_href"]] and query["limit"] == ["1"]
+            return {"results": [{"pulp_href": "/p/1/"}] if self.components else [], "next": None}
         if path == "/pulp/api/v3/publications/deb/apt/":
             return {"task": "/pulp/api/v3/tasks/t/"}
         raise AssertionError(f"unerwartet: {method} {path}")
@@ -230,7 +233,13 @@ def pulp_server():
                 u = urllib.parse.urlsplit(self.path)
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n)) if n else None
-                out = json.dumps(fake.handle(self.command, u.path, urllib.parse.parse_qs(u.query), body)).encode()
+                try:
+                    out = json.dumps(fake.handle(self.command, u.path, urllib.parse.parse_qs(u.query), body)).encode()
+                except PermissionError:
+                    self.send_response(403)
+                    self.end_headers()
+                    self.wfile.write(b'{"detail":"You do not have permission to perform this action."}')
+                    return
                 self.send_response(202 if self.command == "POST" else 200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
