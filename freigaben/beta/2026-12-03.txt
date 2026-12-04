@@ -78,8 +78,9 @@ image havora-archive/mariadb 11.8 sha256:c4124d1afa875e47f2892edf26b482fa54f796e
 image havora-mariadb/mariadb 11.8 sha256:c4124d1afa875e47f2892edf26b482fa54f796e2f342d3717a04ca091a22a9bd   # 11.8.9
 image havora-archive/manticore 25.0 sha256:4b1595624dbe4a9f917c34e65a06455793fecee15d3b74c4f03c0eb28de7e1c1   # 25.0.0
 
-# FEHLEN noch in registry.havora-it.de (Zot lehnt Docker-v2-Manifeste ab,
-# „manifest invalid“; braucht http.compat docker2s2), vor Freigabe nachtragen:
-# image havora-cloud/collabora 26.04 sha256:…
-# image havora-turn/coturn 4.18 sha256:…
-# image havora-dms/gotenberg 8.40 sha256:…
+image havora-cloud/collabora 26.04 sha256:c7415b963e32eb0986a562583f154d36d3d7a461e1ddfb660a95e87094328acb   # 26.04.5.2.1
+image havora-turn/coturn 4.18 sha256:bbefd3e1fdfdc0d58770fe01b581fd8b00d9f3a5580d00acb77cf719a6bc78e3   # 4.18.0
+
+# FEHLT noch in registry.havora-it.de (Images-Lauf 6489: Kopie an Netzfehler
+# gescheitert, Lauf 6492 kopiert erneut), vor Freigabe nachtragen:
+# image havora-dms/gotenberg 8.40 sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996   # 8.40.0
