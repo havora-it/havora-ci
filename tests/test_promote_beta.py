@@ -26,12 +26,14 @@ def write_list(tmp, text):
     return p
 
 
-def build_deb(tmp, name, version, channel=None):
-    root = tmp / f"build-{name}"
+def build_deb(tmp, name, version, channel=None, depends=None):
+    root = tmp / f"build-{name}-{version}"
     (root / "DEBIAN").mkdir(parents=True)
     control = f"Package: {name}\nVersion: {version}\nArchitecture: all\nMaintainer: t <t@example.org>\nDescription: t\n"
     if channel:
         control += f"Havora-Channel: {channel}\n"
+    if depends:
+        control += f"Depends: {depends}\n"
     (root / "DEBIAN" / "control").write_text(control)
     out = tmp / f"{name}_{version}_all.deb"
     subprocess.run(["dpkg-deb", "-Zgzip", "--root-owner-group", "-b", str(root), str(out)],
@@ -58,9 +60,12 @@ def repo(tmp_path):
     pool = base / "testing" / "pool" / "main"
     pool.mkdir(parents=True)
     stanzas = []
-    for name, ver, ch in [("havora-core", "1.2.0", None), ("havora-books", "0.3.0", "testing"),
-                          ("havora-intern", "0.1.0", "intern")]:
-        deb = build_deb(tmp_path, name, ver, ch)
+    for name, ver, ch, dep in [("havora-core", "1.2.0", None, None), ("havora-books", "0.3.0", "testing", None),
+                               ("havora-intern", "0.1.0", "intern", None),
+                               ("havora-postgres", "0.7.0", None, "havora-core (>= 1.0), podman"),
+                               ("havora-postgres", "0.7.1", None, "havora-core (>= 1.0), podman"),
+                               ("havora-db", "0.7.1", None, "havora-postgres (= 0.7.1), havora-valkey | redis")]:
+        deb = build_deb(tmp_path, name, ver, ch, dep)
         data = deb.read_bytes()
         (pool / deb.name).write_bytes(data)
         stanzas.append(f"Package: {name}\nVersion: {ver}\nArchitecture: all\n"
@@ -127,6 +132,28 @@ def test_debs_skips_missing_source(tmp_path, repo):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "thirdparty-testing/dists/trixie-testing/InRelease fehlt" in r.stdout
     assert "havora-core 1.2.0 all ← testing" in r.stdout
+
+
+def test_debs_exact_dependency_of_list_fails(tmp_path, repo):
+    """Volllauf beta 2026-12-04: havora-db 0.7.1 braucht havora-postgres (= 0.7.1),
+    die Liste hatte havora-postgres 0.7.0 – Neuinstallation aus beta scheiterte."""
+    env, _ = repo
+    liste = write_list(tmp_path, "deb havora-core 1.2.0 all\ndeb havora-postgres 0.7.0 all\n"
+                                 "deb havora-db 0.7.1 all\n")
+    r = run(["debs", str(liste), str(tmp_path / "out")], env=env)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "havora-db 0.7.1 braucht havora-postgres (= 0.7.1), die Liste hat havora-postgres 0.7.0" in r.stdout
+
+
+def test_debs_dependencies_of_list_ok(tmp_path, repo):
+    """Passende Versionen; Abhängigkeiten außerhalb der Liste (podman) und
+    Alternativen bleiben außen vor."""
+    env, _ = repo
+    liste = write_list(tmp_path, "deb havora-core 1.2.0 all\ndeb havora-postgres 0.7.1 all\n"
+                                 "deb havora-db 0.7.1 all\n")
+    r = run(["debs", str(liste), str(tmp_path / "out")], env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "3 Pakete geprüft" in r.stdout
 
 
 def test_debs_missing_version_fails(tmp_path, repo):
