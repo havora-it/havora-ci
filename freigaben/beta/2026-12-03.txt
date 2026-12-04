@@ -80,7 +80,4 @@ image havora-archive/manticore 25.0 sha256:4b1595624dbe4a9f917c34e65a06455793fec
 
 image havora-cloud/collabora 26.04 sha256:c7415b963e32eb0986a562583f154d36d3d7a461e1ddfb660a95e87094328acb   # 26.04.5.2.1
 image havora-turn/coturn 4.18 sha256:bbefd3e1fdfdc0d58770fe01b581fd8b00d9f3a5580d00acb77cf719a6bc78e3   # 4.18.0
-
-# FEHLT noch in registry.havora-it.de (Images-Lauf 6489: Kopie an Netzfehler
-# gescheitert, Lauf 6492 kopiert erneut), vor Freigabe nachtragen:
-# image havora-dms/gotenberg 8.40 sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996   # 8.40.0
+image havora-dms/gotenberg 8.40 sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996   # 8.40.0
