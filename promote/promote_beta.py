@@ -16,6 +16,10 @@ Befehle:
                         anderem Kanal bleiben sie draußen (Kanal-Sperre).
                         Hochladen nach havora-beta (Suite trixie-beta)
                         übernimmt danach publish/check.sh + pulp-publish.
+                        Abhängigkeiten zwischen den Paketen der Liste
+                        (Depends, Pre-Depends mit Versionsangabe) müssen mit
+                        den Versionen der Liste erfüllbar sein, sonst
+                        scheitert eine Neuinstallation aus beta.
     images LISTE        Linien-Tags in der Registry auf die Digests der Liste
                         setzen (skopeo copy mit Signaturprüfung per policy.json)
     images-pruefen LISTE  nur prüfen, dass Digest und Signatur in der Registry
@@ -159,6 +163,45 @@ def packages_index(base, path, suite, keyring, arches):
     return index
 
 
+def relations(text):
+    """Beziehungen eines Depends-Felds ohne Alternativen: [(name, op, version)].
+
+    op und version sind None ohne Versionsangabe; Gruppen mit „|“ prüft
+    apt mit einer der Alternativen, sie bleiben hier außen vor."""
+    found = []
+    for group in text.split(","):
+        group = group.strip()
+        if not group or "|" in group:
+            continue
+        m = re.match(r"^([a-z0-9][a-z0-9+.-]+)(?::[a-z0-9-]+)?\s*(?:\(\s*(<<|<=|=|>=|>>)\s*([^)\s]+)\s*\))?", group)
+        if m:
+            found.append(m.groups())
+    return found
+
+
+DPKG_OPS = {"<<": "lt", "<=": "le", "=": "eq", ">=": "ge", ">>": "gt"}
+
+
+def check_relations(controls):
+    """Versionsabhängigkeiten zwischen den Paketen der Liste prüfen.
+
+    controls: {name: (version, Depends + Pre-Depends)}. apt nimmt aus beta
+    die Version der Liste (die neueste); verlangt ein anderes Paket der
+    Liste eine andere (z. B. havora-db 0.7.1 → havora-postgres (= 0.7.1),
+    Liste mit havora-postgres 0.7.0, Volllauf beta 2026-12-04), scheitert
+    die Installation. Rückgabe: Liste der Fehlermeldungen."""
+    errors = []
+    for name, (_, deps) in sorted(controls.items()):
+        for dep, op, ver in relations(deps):
+            if dep not in controls or not op:
+                continue
+            have = controls[dep][0]
+            ok = subprocess.run(["dpkg", "--compare-versions", have, DPKG_OPS[op], ver]).returncode == 0
+            if not ok:
+                errors.append(f"{name} {controls[name][0]} braucht {dep} ({op} {ver}), die Liste hat {dep} {have}")
+    return errors
+
+
 # Kanal-Sperre für beta (Entscheidung Thorsten 2026-12-03): Testmodule mit
 # Havora-Channel testing (havora-books, havora-sign, havora-helpdesk) dürfen
 # in die Beta, nie nach stable bzw. in einen Release
@@ -190,6 +233,7 @@ def cmd_debs(path, out):
             index.setdefault(key, val)
     os.makedirs(out, exist_ok=True)
     n = 0
+    controls = {}
     for name, ver, arch in debs:
         hit = index.get((name, ver, arch))
         if not hit:
@@ -207,8 +251,17 @@ def cmd_debs(path, out):
             os.unlink(target)
             print(f"::notice::{name} {ver}: Havora-Channel {channel}, bleibt draußen (Kanal-Sperre)")
             continue
+        deps = ", ".join(
+            v for v in (subprocess.run(["dpkg-deb", "-f", target, field], capture_output=True,
+                                       text=True).stdout.strip() for field in ("Pre-Depends", "Depends")) if v)
+        controls[name] = (ver, deps)
         print(f"deb  {name} {ver} {arch} ← {src}" + (f" (Havora-Channel {channel})" if channel else ""))
         n += 1
+    errors = check_relations(controls)
+    for e in errors:
+        print(f"::error::{e}")
+    if errors:
+        fail(f"{len(errors)} Abhängigkeiten der Liste nicht erfüllbar – Neuinstallation aus beta schlüge fehl")
     gh = os.environ.get("GITHUB_OUTPUT")
     if gh:
         with open(gh, "a") as f:
