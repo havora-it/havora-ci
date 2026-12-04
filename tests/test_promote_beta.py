@@ -206,9 +206,11 @@ class FakePulp:
             gone = set(body.get("remove_content_units", []))
             self.releases = [r for r in self.releases if r["pulp_href"] not in gone]
             return self.bump()
-        if path == "/pulp/api/v3/content/deb/release_components/":
-            dist = query["distribution"][0]
-            return {"results": [c for c in self.components if c["distribution"] == dist], "next": None}
+        if path == self.repo["latest_version_href"]:
+            # wie Pulp: Zählung je Inhaltstyp; release_components darf
+            # ci-promote nicht listen (403) und wird nicht mehr gefragt
+            n = len(self.components)
+            return {"content_summary": {"present": {"deb.package": {"count": n}} if n else {}}}
         if path == "/pulp/api/v3/publications/deb/apt/":
             return {"task": "/pulp/api/v3/tasks/t/"}
         raise AssertionError(f"unerwartet: {method} {path}")
