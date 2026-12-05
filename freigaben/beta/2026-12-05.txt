@@ -4,7 +4,8 @@
 #   öffentlichen Namen intern; nodemailer (Documenso) fragt DNS vor
 #   /etc/hosts und landete sonst auf der öffentlichen Adresse (freehold-core#179).
 #   Enthält auch 0.173.0: Neustart nach Code-Update bei Bind-Mounts (#177).
-# - havora-sign 0.3.2: Container-DNS, Mail über Stalwart (havora-sign#14)
+# - havora-sign 0.3.3: Container-DNS (#14) und Absender nur als Adresse,
+#   Anzeigename = Firmenname; Stalwart lehnte sonst MAIL FROM ab (#16)
 # - havora-proxy 0.34.5: static_mounts (0.34.4), DNS-01 über externe
 #   Resolver (0.34.3) und propagation_timeout 10m bei deSEC; LDAPS-Wildcard
 #   des DC (freehold-proxy#53, #54, #55)
@@ -61,7 +62,7 @@ deb havora-pki 0.12.0 all
 deb havora-postgres 0.7.1 all
 deb havora-proxy 0.34.5 all
 deb havora-schema 0.1.3 all   # 0.1.4 (Bündel 1.3.0, Kanal preview) nicht ohne Volllauf
-deb havora-sign 0.3.2 all   # Havora-Channel testing
+deb havora-sign 0.3.3 all   # Havora-Channel testing
 deb havora-standard 0.174.0 all
 deb havora-turn 0.3.2 all
 deb havora-valkey 0.4.0 all
