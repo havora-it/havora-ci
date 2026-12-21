@@ -26,9 +26,12 @@ def write_list(tmp, text):
     return p
 
 
-def build_deb(tmp, name, version, channel=None, depends=None):
+def build_deb(tmp, name, version, channel=None, depends=None, files=None):
     root = tmp / f"build-{name}-{version}"
     (root / "DEBIAN").mkdir(parents=True)
+    for rel, text in (files or {}).items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
     control = f"Package: {name}\nVersion: {version}\nArchitecture: all\nMaintainer: t <t@example.org>\nDescription: t\n"
     if channel:
         control += f"Havora-Channel: {channel}\n"
@@ -39,6 +42,25 @@ def build_deb(tmp, name, version, channel=None, depends=None):
     subprocess.run(["dpkg-deb", "-Zgzip", "--root-owner-group", "-b", str(root), str(out)],
                    check=True, capture_output=True)
     return out
+
+
+# quellen.conf von havora-iso: Vorgaben für beta bzw. für testing (intern)
+QUELLEN_BETA = textwrap.dedent("""\
+    # Havora-Paketquelle
+    APT_URI="https://apt.havora-it.de/beta"
+    APT_SUITE="trixie-beta"
+    APT_COMPONENTS="main"
+    APT_SIGNED_BY="/usr/share/keyrings/havora-archive-keyring.gpg"
+    APT_PROXY=""
+    APT_UNATTENDED="yes"
+
+    REGISTRY_MIRRORS=""
+    REGISTRY_INSECURE="no"
+""")
+QUELLEN_TESTING = (QUELLEN_BETA.replace("https://apt.havora-it.de/beta", "http://192.168.221.6:8080/pulp/content/havora/testing")
+                   .replace("trixie-beta", "trixie").replace('INSECURE="no"', 'INSECURE="yes"')
+                   .replace('MIRRORS=""', 'MIRRORS="10.91.0.20"')
+                   .replace("havora-archive-keyring.gpg", "bashclub-archive-keyring.gpg"))
 
 
 @pytest.fixture
@@ -64,8 +86,13 @@ def repo(tmp_path):
                                ("havora-intern", "0.1.0", "intern", None),
                                ("havora-postgres", "0.7.0", None, "havora-core (>= 1.0), podman"),
                                ("havora-postgres", "0.7.1", None, "havora-core (>= 1.0), podman"),
-                               ("havora-db", "0.7.1", None, "havora-postgres (= 0.7.1), havora-valkey | redis")]:
-        deb = build_deb(tmp_path, name, ver, ch, dep)
+                               ("havora-db", "0.7.1", None, "havora-postgres (= 0.7.1), havora-valkey | redis"),
+                               ("havora-iso", "0.21.3", None, "havora-core (>= 1.0), havora-branding"),
+                               ("havora-iso", "0.21.2", None, "havora-core (>= 1.0)")]:
+        files = None
+        if name == "havora-iso":
+            files = {"etc/havora/quellen.conf": QUELLEN_BETA if ver == "0.21.3" else QUELLEN_TESTING}
+        deb = build_deb(tmp_path, name, ver, ch, dep, files)
         data = deb.read_bytes()
         (pool / deb.name).write_bytes(data)
         stanzas.append(f"Package: {name}\nVersion: {ver}\nArchitecture: all\n"
@@ -120,6 +147,28 @@ def test_debs_fetches_verifies_and_channel_lock(tmp_path, repo):
     assert "havora-books 0.3.0 all ← testing (Havora-Channel testing)" in r.stdout
     assert "havora-intern 0.1.0: Havora-Channel intern, bleibt draußen" in r.stdout
     assert gh.read_text() == "debs=2\n"
+
+
+def test_debs_havora_iso_with_beta_sources_ok(tmp_path, repo):
+    """havora-iso mit den öffentlichen Vorgaben von beta geht durch; havora-branding steht
+    nicht in der Liste (kommt von der ISO) und ist ohne Versionsangabe kein Hindernis."""
+    env, _ = repo
+    liste = write_list(tmp_path, "deb havora-core 1.2.0 all\ndeb havora-iso 0.21.3 all\n")
+    r = run(["debs", str(liste), str(tmp_path / "out")], env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "havora-iso 0.21.3 all ← testing" in r.stdout
+
+
+def test_debs_havora_iso_with_testing_sources_fails(tmp_path, repo):
+    """Ein havora-iso mit den Vorgaben von testing (interne Quelle, Mirrors) darf nie nach beta:
+    quellen.conf ist ein conffile und stellte beta-Server beim Update um."""
+    env, _ = repo
+    liste = write_list(tmp_path, "deb havora-core 1.2.0 all\ndeb havora-iso 0.21.2 all\n")
+    r = run(["debs", str(liste), str(tmp_path / "out")], env=env)
+    assert r.returncode == 1
+    assert "quellen.conf APT_URI='http://192.168.221.6:8080/pulp/content/havora/testing'" in r.stdout
+    assert "REGISTRY_INSECURE='yes'" in r.stdout and "REGISTRY_MIRRORS='10.91.0.20'" in r.stdout
+    assert "quellen.conf passt nicht zum Kanal beta" in r.stdout
 
 
 def test_debs_skips_missing_source(tmp_path, repo):

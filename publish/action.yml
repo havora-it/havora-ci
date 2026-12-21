@@ -16,6 +16,13 @@ inputs:
   packages:
     description: Glob der deb-Pakete (dpkg-buildpackage in tests/ci.sh legt sie unter / ab)
     default: "/havora-*.deb"
+  havora-packages:
+    description: >-
+      Glob der deb-Pakete für das zweite Ziel apt.havora-it.de; leer = wie
+      packages. Für Pakete, deren Vorgaben vom Ziel abhängen (havora-iso:
+      quellen.conf mit interner Quelle für die E2E bzw. öffentlicher Quelle
+      des Kanals beta für die Freigabe)
+    default: ""
   deb-repository:
     description: deb-Repository in Pulp
     default: havora-testing
@@ -78,7 +85,7 @@ runs:
         PULP_USER: ${{ inputs.havora-pulp-user }}
         PULP_PASSWORD: ${{ inputs.havora-pulp-password }}
         PULP_SIGNING_SERVICE: ${{ inputs.havora-signing-service }}
-        PACKAGES: ${{ inputs.packages }}
+        PACKAGES: ${{ inputs.havora-packages || inputs.packages }}
         DEB_REPOSITORY: ${{ inputs.deb-repository }}
         OUT: .havora-publish-neu
       run: bash "${{ forgejo.action_path }}/check.sh"
