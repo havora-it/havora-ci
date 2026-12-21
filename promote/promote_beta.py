@@ -16,6 +16,13 @@ Befehle:
                         anderem Kanal bleiben sie draußen (Kanal-Sperre).
                         Hochladen nach havora-beta (Suite trixie-beta)
                         übernimmt danach publish/check.sh + pulp-publish.
+                        Pakete mit /etc/havora/quellen.conf (havora-iso)
+                        müssen die öffentliche Quelle des Kanals beta tragen
+                        (APT_URI BETA_APT_URI, Suite trixie-beta, Havora-
+                        Schlüssel, ohne Proxy, Mirrors und unsichere
+                        Registry): Die Datei ist ein conffile, ein Paket mit
+                        den Vorgaben von testing stellte beta-Server beim
+                        Update auf die interne Quelle um.
                         Abhängigkeiten zwischen den Paketen der Liste
                         (Depends, Pre-Depends mit Versionsangabe) müssen mit
                         den Versionen der Liste erfüllbar sein, sonst
@@ -41,6 +48,8 @@ Umgebung:
     SOURCES       Quellen „pfad:suite …“ (Standard „testing:trixie-testing
                   thirdparty-testing:trixie-testing“)
     APT_KEYRING   Schlüsselbund für gpgv (Pflicht für debs)
+    BETA_APT_URI  öffentliche Quelle des Kanals beta in quellen.conf
+                  (Standard https://apt.havora-it.de/beta)
     REGISTRY      Standard registry.havora-it.de
     POLICY        policy.json mit der cosign-Regel (Standard
                   $HAVORA_POLICY_PRODUCTION bzw. /etc/havora-ci/policy-production.json)
@@ -208,6 +217,52 @@ def check_relations(controls):
 BETA_CHANNELS = ("testing", "beta")
 
 
+# Werte in /etc/havora/quellen.conf (havora-iso), die ein Paket für beta
+# tragen muss; APT_URI kommt aus BETA_APT_URI
+QUELLEN_BETA = {
+    "APT_SUITE": "trixie-beta",
+    "APT_SIGNED_BY": "/usr/share/keyrings/havora-archive-keyring.gpg",
+    "APT_PROXY": "",
+    "REGISTRY_MIRRORS": "",
+    "REGISTRY_INSECURE": "no",
+}
+
+
+def quellen_conf(deb):
+    """Inhalt von ./etc/havora/quellen.conf im Paket als {SCHLÜSSEL: Wert}, None ohne Datei."""
+    import io
+    import tarfile
+    data = subprocess.run(["dpkg-deb", "--fsys-tarfile", deb], capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        member = next((m for m in tar.getmembers() if m.name.lstrip("./") == "etc/havora/quellen.conf"), None)
+        if member is None:
+            return None
+        text = tar.extractfile(member).read().decode()
+    values = {}
+    for line in text.splitlines():
+        m = re.match(r'^([A-Z_]+)="?([^"]*)"?\s*$', line.strip())
+        if m:
+            values[m.group(1)] = m.group(2)
+    return values
+
+
+def check_quellen(name, ver, deb):
+    """Fehlermeldungen, wenn quellen.conf im Paket nicht auf die öffentliche beta-Quelle zeigt."""
+    values = quellen_conf(deb)
+    if values is None:
+        return []
+    want = {"APT_URI": os.environ.get("BETA_APT_URI", "https://apt.havora-it.de/beta").rstrip("/"), **QUELLEN_BETA}
+    errors = []
+    for key, val in want.items():
+        have = values.get(key)
+        if key == "APT_URI" and have is not None:
+            have = have.rstrip("/")
+        if have != val:
+            errors.append(f"{name} {ver}: /etc/havora/quellen.conf {key}={have!r}, für beta erwartet {val!r}"
+                          " (Paket mit den Vorgaben von testing? havora-iso für beta aus apt.havora-it.de/testing)")
+    return errors
+
+
 def cmd_debs(path, out):
     debs, _ = parse(path)
     keyring = os.environ.get("APT_KEYRING") or fail("APT_KEYRING fehlt (öffentlicher Havora-apt-Schlüssel, E-26)")
@@ -251,6 +306,11 @@ def cmd_debs(path, out):
             os.unlink(target)
             print(f"::notice::{name} {ver}: Havora-Channel {channel}, bleibt draußen (Kanal-Sperre)")
             continue
+        bad = check_quellen(name, ver, target)
+        if bad:
+            for e in bad:
+                print(f"::error::{e}")
+            fail(f"{name} {ver}: quellen.conf passt nicht zum Kanal beta")
         deps = ", ".join(
             v for v in (subprocess.run(["dpkg-deb", "-f", target, field], capture_output=True,
                                        text=True).stdout.strip() for field in ("Pre-Depends", "Depends")) if v)
