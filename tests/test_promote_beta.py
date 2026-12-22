@@ -4,6 +4,7 @@ Braucht sqop, gpg (nur --dearmor), gpgv und dpkg-deb (tests/run-in-container.sh 
 """
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -424,3 +425,187 @@ def test_skopeo_retries_transient_errors(tmp_path):
         for k, v in old.items():
             os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
     assert count.read_text().count("x") == 2
+
+
+# --- entfernen: alte, verwundbare Stände aus beta nehmen -------------------
+
+class FakeRemoval:
+    """Pulp (Pakete, Suite-Zuordnungen) und Registry für promote_beta.py entfernen."""
+
+    def __init__(self, packages, prc_forbidden=False, tags=None, delete_status=202):
+        self.repo = {"pulp_href": "/pulp/api/v3/repositories/deb/apt/r1/", "name": "havora-beta",
+                     "latest_version_href": "/v/1/"}
+        self.packages = [{"package": n, "version": v, "architecture": a,
+                          "pulp_href": f"/pulp/api/v3/content/deb/packages/{i}/"}
+                         for i, (n, v, a) in enumerate(packages)]
+        self.prc_forbidden = prc_forbidden
+        self.tags = dict(tags or {})
+        self.delete_status = delete_status
+        self.calls = []
+
+    def handle(self, method, path, query, body):
+        self.calls.append((method, path, body))
+        q = {k: v[0] for k, v in query.items()}
+        if path == "/pulp/api/v3/repositories/deb/apt/":
+            return 200, {"results": [self.repo] if q.get("name") == "havora-beta" else [], "next": None}
+        if path == self.repo["pulp_href"]:
+            return 200, self.repo
+        if path == "/pulp/api/v3/content/deb/packages/":
+            hit = [p for p in self.packages if all(p[k] == q[k] for k in ("package", "version", "architecture")
+                                                   if k in q)]
+            return 200, {"results": hit, "next": None}
+        if path == "/pulp/api/v3/content/deb/package_release_components/":
+            if self.prc_forbidden:
+                return 403, {"detail": "forbidden"}
+            return 200, {"results": [{"pulp_href": q["package"] + "prc/"}], "next": None}
+        if path == self.repo["pulp_href"] + "modify/":
+            gone = set(body["remove_content_units"])
+            self.packages = [p for p in self.packages if p["pulp_href"] not in gone]
+            return 202, {"task": "/pulp/api/v3/tasks/t/"}
+        if path == "/pulp/api/v3/tasks/t/":
+            return 200, {"state": "completed"}
+        if path == "/pulp/api/v3/publications/deb/apt/":
+            return 202, {"task": "/pulp/api/v3/tasks/t/"}
+        m = re.match(r"^/v2/(.+)/manifests/([^/]+)$", path)
+        if m:
+            ref = f"{m.group(1)}:{m.group(2)}"
+            if ref not in self.tags:
+                return 404, None
+            if method == "DELETE":
+                if self.delete_status in (200, 202):
+                    del self.tags[ref]
+                return self.delete_status, None
+            return 200, None
+        raise AssertionError(f"unerwartet: {method} {path}")
+
+
+@pytest.fixture
+def removal_server():
+    import http.server
+    import json
+    import threading
+    import urllib.parse
+
+    servers = []
+
+    def start(fake):
+        class H(http.server.BaseHTTPRequestHandler):
+            def _do(self):
+                u = urllib.parse.urlsplit(self.path)
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n)) if n else None
+                status, out = fake.handle(self.command, u.path, urllib.parse.parse_qs(u.query), body)
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Docker-Content-Digest", DIGEST)
+                data = json.dumps(out).encode() if out is not None else b""
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(data)
+
+            do_GET = do_POST = do_HEAD = do_DELETE = _do
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        servers.append(srv)
+        url = f"http://127.0.0.1:{srv.server_port}"
+        return {"PULP_URL": url, "PULP_USER": "ci-promote", "PULP_PASSWORD": "x",
+                "PULP_SIGNING_SERVICE": "/pulp/api/v3/signing-services/s/", "REGISTRY_URL": url,
+                "REGISTRY_USER": "ci", "REGISTRY_PASSWORD": "y"}
+
+    yield start
+    for s in servers:
+        s.shutdown()
+
+
+def removal_lists(tmp_path, text):
+    beta = tmp_path / "freigaben" / "beta"
+    (beta / "entfernen").mkdir(parents=True)
+    (beta / "basis.txt").write_text(f"deb havora-mail 0.59.2 all\nimage havora-mail/bulwark 1.23 {DIGEST}\n")
+    p = beta / "entfernen" / "liste.txt"
+    p.write_text(textwrap.dedent(text))
+    return p, {"FREIGABEN_ROOT": str(tmp_path)}
+
+
+MAIL = [("havora-mail", "0.52.2", "all"), ("havora-mail", "0.52.6", "all"), ("havora-mail", "0.59.2", "all")]
+
+
+def test_entfernen_removes_packages_prcs_and_tag(tmp_path, removal_server):
+    liste, env = removal_lists(tmp_path, """\
+        basis freigaben/beta/basis.txt
+        deb havora-mail 0.52.2 all
+        deb havora-mail 0.52.6 all
+        tag havora-mail/bulwark 1.22
+    """)
+    fake = FakeRemoval(MAIL, tags={"havora-mail/bulwark:1.22": DIGEST, "havora-mail/bulwark:1.22.2": DIGEST})
+    r = run(["entfernen", str(liste)], env={**env, **removal_server(fake)})
+    assert r.returncode == 0, r.stdout + r.stderr
+    modify = [b for m, p, b in fake.calls if p.endswith("/modify/")]
+    assert modify == [{"remove_content_units": [
+        "/pulp/api/v3/content/deb/packages/0/", "/pulp/api/v3/content/deb/packages/0/prc/",
+        "/pulp/api/v3/content/deb/packages/1/", "/pulp/api/v3/content/deb/packages/1/prc/"]}]
+    pub = [b for m, p, b in fake.calls if p == "/pulp/api/v3/publications/deb/apt/"]
+    assert pub and pub[0]["signing_service"] == "/pulp/api/v3/signing-services/s/" and pub[0]["structured"]
+    assert [p["version"] for p in fake.packages] == ["0.59.2"]
+    # nur der Linien-Tag, der Versions-Tag desselben Digests bleibt
+    assert list(fake.tags) == ["havora-mail/bulwark:1.22.2"]
+    assert ("DELETE", "/v2/havora-mail/bulwark/manifests/1.22", None) in fake.calls
+
+
+def test_entfernen_dry_run_writes_nothing(tmp_path, removal_server):
+    liste, env = removal_lists(tmp_path, """\
+        basis freigaben/beta/basis.txt
+        deb havora-mail 0.52.2 all
+        tag havora-mail/bulwark 1.22
+    """)
+    fake = FakeRemoval(MAIL, tags={"havora-mail/bulwark:1.22": DIGEST})
+    r = run(["entfernen", str(liste)], env={**env, **removal_server(fake), "DRY_RUN": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "PROBE" in r.stdout
+    assert [m for m, *_ in fake.calls if m in ("POST", "DELETE")] == []
+
+
+def test_entfernen_prc_forbidden_warns_and_removes_packages(tmp_path, removal_server):
+    liste, env = removal_lists(tmp_path, "basis freigaben/beta/basis.txt\ndeb havora-mail 0.52.2 all\n")
+    fake = FakeRemoval(MAIL, prc_forbidden=True)
+    r = run(["entfernen", str(liste)], env={**env, **removal_server(fake)})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "403" in r.stdout
+    assert [b for m, p, b in fake.calls if p.endswith("/modify/")] == [
+        {"remove_content_units": ["/pulp/api/v3/content/deb/packages/0/"]}]
+
+
+def test_entfernen_refuses_newest_version(tmp_path, removal_server):
+    liste, env = removal_lists(tmp_path, "basis freigaben/beta/basis.txt\ndeb havora-mail 0.52.6 all\n")
+    fake = FakeRemoval(MAIL[:2])
+    r = run(["entfernen", str(liste)], env={**env, **removal_server(fake)})
+    assert r.returncode == 1 and "keine neuere Version" in r.stdout
+    assert [m for m, *_ in fake.calls if m == "POST"] == []
+
+
+@pytest.mark.parametrize("line, msg", [
+    ("deb havora-mail 0.59.2 all", "Basisliste"),
+    ("tag havora-mail/bulwark 1.23", "Basisliste"),
+    ("tag havora-mail/bulwark 1.22.2", "nur Linien-Tags"),
+])
+def test_entfernen_refuses_basis_and_version_tags(tmp_path, line, msg):
+    liste, env = removal_lists(tmp_path, f"basis freigaben/beta/basis.txt\n{line}\n")
+    r = run(["entfernen", str(liste)], env={**env, "DRY_RUN": "1"})
+    assert r.returncode == 1 and msg in r.stdout
+
+
+def test_entfernen_needs_basis(tmp_path):
+    liste, env = removal_lists(tmp_path, "deb havora-mail 0.52.2 all\n")
+    r = run(["entfernen", str(liste)], env={**env, "DRY_RUN": "1"})
+    assert r.returncode == 1 and "basis" in r.stdout
+
+
+def test_entfernen_delete_forbidden_explains(tmp_path, removal_server):
+    liste, env = removal_lists(tmp_path, "basis freigaben/beta/basis.txt\ntag havora-mail/bulwark 1.22\n")
+    fake = FakeRemoval(MAIL, tags={"havora-mail/bulwark:1.22": DIGEST}, delete_status=403)
+    r = run(["entfernen", str(liste)], env={**env, **removal_server(fake)})
+    assert r.returncode == 1 and "Recht" in r.stdout and "delete" in r.stdout
