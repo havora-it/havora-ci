@@ -35,6 +35,17 @@ Befehle:
                         von außen prüfen: APT_BASE/PFAD/dists/SUITE/InRelease
                         mit gpgv, Origin „Havora“, Label LABEL, und jedes Paket
                         aus DIR (die freigegebenen .deb) steht im Index
+    entfernen LISTE     alte, verwundbare Stände aus beta nehmen (Liste unter
+                        freigaben/beta/entfernen/): Paketversionen aus dem
+                        Pulp-Repository havora-beta entfernen und neu
+                        veröffentlichen, Linien-Tags in der Registry löschen
+                        (DELETE auf den Tag, der Digest und seine Versions-
+                        Tags bleiben). Verweigert, was in der Basisliste
+                        (Zeile „basis“) steht, und das Entfernen der
+                        neuesten Version eines Pakets.
+    entfernt-pruefen LISTE  von außen prüfen: keine der Versionen steht mehr
+                        im Index von APT_BASE/beta (gpgv), jeder Tag liefert
+                        404
     release REPO DIST LABEL
                         im Pulp-Repository REPO für die Suite DIST Release-
                         Inhalt mit Origin „Havora“ und Label LABEL sicherstellen
@@ -440,7 +451,7 @@ class Pulp:
         self.auth = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
         self.timeout = int(os.environ.get("PULP_TASK_TIMEOUT", "600"))
 
-    def call(self, href, body=None):
+    def call(self, href, body=None, forbidden_ok=False):
         url = href if href.startswith("http") else self.base + href
         req = urllib.request.Request(url, method="POST" if body is not None else "GET",
                                      data=json.dumps(body).encode() if body is not None else None,
@@ -451,15 +462,19 @@ class Pulp:
                 return json.load(r)
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:500]
+            if e.code == 403 and forbidden_ok:
+                return None
             if e.code == 403:
                 fail(f"Pulp verweigert {req.get_method()} {href} (403): Rechte des Nutzers reichen nicht – "
                      f"havora-pulp-init als Admin ausführen lassen. {detail}")
             fail(f"Pulp {req.get_method()} {href}: HTTP {e.code} {detail}")
 
-    def results(self, href, **query):
+    def results(self, href, forbidden_ok=False, **query):
         found, url = [], href + "?" + urllib.parse.urlencode(dict(query, limit=500))
         while url:
-            page = self.call(url)
+            page = self.call(url, forbidden_ok=forbidden_ok)
+            if page is None:
+                return None
             found += page["results"]
             url = page.get("next")
         return found
@@ -547,6 +562,171 @@ def cmd_release(name, dist, label):
     print(f"{name} {dist}: neu veröffentlicht")
 
 
+BASIS = re.compile(r"^freigaben/beta/[A-Za-z0-9._-]+\.txt$")
+
+
+def parse_removal(path):
+    """(basis, debs, tags) einer Liste unter freigaben/beta/entfernen/."""
+    basis, debs, tags = None, [], []
+    with open(path, encoding="utf-8") as f:
+        for n, raw in enumerate(f, 1):
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            where = f"{path}:{n}"
+            if parts[0] == "basis" and len(parts) == 2 and basis is None:
+                if not BASIS.match(parts[1]):
+                    fail(f"{where}: Basis muss eine Freigabeliste freigaben/beta/<name>.txt sein: {parts[1]}")
+                basis = parts[1]
+            elif parts[0] == "deb" and len(parts) == 4:
+                _, name, ver, arch = parts
+                if not (NAME.match(name) and VERSION.match(ver) and ARCH.match(arch)):
+                    fail(f"{where}: ungültige Paketzeile: {line}")
+                debs.append((name, ver, arch))
+            elif parts[0] == "tag" and len(parts) == 3:
+                _, name, tag = parts
+                if not IMAGE.match(name):
+                    fail(f"{where}: Image muss havora-<dienst>/<komponente> heißen: {name}")
+                if not LINE.match(tag):
+                    fail(f"{where}: nur Linien-Tags werden entfernt, nicht {tag} (Versions-Tags gehören der CI)")
+                tags.append((name, tag))
+            else:
+                fail(f"{where}: unbekannte Zeile: {line}")
+    if basis is None:
+        fail(f"{path}: Zeile „basis freigaben/beta/<liste>.txt“ fehlt (aktuelle Freigabe, gegen die geprüft wird)")
+    if len(set(debs)) != len(debs) or len(set(tags)) != len(tags):
+        fail(f"{path}: ein Eintrag steht mehrfach in der Liste")
+    if not debs and not tags:
+        fail(f"{path}: nichts zu entfernen")
+    root = os.environ.get("FREIGABEN_ROOT", ".")
+    keep_debs, keep_images = parse(os.path.join(root, basis))
+    for name, ver, arch in debs:
+        if (name, ver, arch) in keep_debs:
+            fail(f"{path}: {name} {ver} {arch} steht in der Basisliste {basis} und bleibt")
+    for name, tag in tags:
+        if any((name, tag) == (n, t) for n, t, _ in keep_images):
+            fail(f"{path}: {name}:{tag} steht in der Basisliste {basis} und bleibt")
+    return basis, debs, tags
+
+
+def newer(a, b):
+    """True, wenn Debian-Version a neuer als b ist."""
+    return subprocess.run(["dpkg", "--compare-versions", a, "gt", b]).returncode == 0
+
+
+def registry_auth():
+    user, pw = os.environ.get("REGISTRY_USER"), os.environ.get("REGISTRY_PASSWORD")
+    if not (user and pw):
+        fail("REGISTRY_USER/REGISTRY_PASSWORD fehlen")
+    return "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
+
+
+MANIFEST_TYPES = ", ".join([
+    "application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.docker.distribution.manifest.v2+json"])
+
+
+def registry_request(method, name, ref, auth=None):
+    """(HTTP-Status, Digest) für /v2/<name>/manifests/<ref>."""
+    reg = os.environ.get("REGISTRY", "registry.havora-it.de")
+    base = os.environ.get("REGISTRY_URL", f"https://{reg}").rstrip("/")
+    headers = {"User-Agent": "havora-promote/1", "Accept": MANIFEST_TYPES}
+    if auth:
+        headers["Authorization"] = auth
+    req = urllib.request.Request(f"{base}/v2/{name}/manifests/{ref}", method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.headers.get("Docker-Content-Digest")
+    except urllib.error.HTTPError as e:
+        return e.code, None
+
+
+def cmd_entfernen(path):
+    basis, debs, tags = parse_removal(path)
+    dry = os.environ.get("DRY_RUN")
+    print(f"{path}: {len(debs)} Paketversionen, {len(tags)} Linien-Tags; Basis {basis}")
+    if debs:
+        name_repo = os.environ.get("DEB_REPOSITORY", "havora-beta")
+        pulp = Pulp()
+        found = pulp.results(f"{API}/repositories/deb/apt/", name=name_repo)
+        if not found:
+            fail(f"Pulp-Repository {name_repo} fehlt")
+        repo = found[0]
+        version = pulp.call(repo["pulp_href"])["latest_version_href"]
+        units, missing_prc = [], False
+        for name, ver, arch in debs:
+            hit = pulp.results(f"{API}/content/deb/packages/", repository_version=version, package=name,
+                               version=ver, architecture=arch, fields="pulp_href")
+            if not hit:
+                print(f"{name} {ver} {arch}: nicht in {name_repo} (schon entfernt)")
+                continue
+            others = [p["version"] for p in pulp.results(f"{API}/content/deb/packages/", repository_version=version,
+                                                         package=name, architecture=arch, fields="version")]
+            if not any(newer(o, ver) for o in others if (name, o, arch) not in debs):
+                fail(f"{name} {ver} {arch}: keine neuere Version bliebe in {name_repo} – nicht entfernt")
+            href = hit[0]["pulp_href"]
+            units.append(href)
+            # Zuordnung zur Suite (structured): mit entfernen, sonst bliebe
+            # das Paket womöglich im Index der Suite
+            prcs = pulp.results(f"{API}/content/deb/package_release_components/", forbidden_ok=True,
+                                repository_version=version, package=href, fields="pulp_href")
+            if prcs is None:
+                missing_prc = True
+            else:
+                units += [p["pulp_href"] for p in prcs]
+            print(f"{name} {ver} {arch}: {'PROBE: ' if dry else ''}aus {name_repo} entfernen "
+                  f"({href}{'' if prcs is None else f', {len(prcs)} Suite-Zuordnungen'})")
+        if missing_prc:
+            print("::warning::Suite-Zuordnungen (package_release_components) darf der Nutzer nicht lesen (403); "
+                  "entfernt werden nur die Pakete, entfernt-pruefen zeigt, ob der Index sie noch nennt")
+        if units and not dry:
+            pulp.wait(pulp.call(f"{repo['pulp_href']}modify/", {"remove_content_units": units})["task"])
+            sign = os.environ.get("PULP_SIGNING_SERVICE") or fail("PULP_SIGNING_SERVICE fehlt")
+            pulp.wait(pulp.call(f"{API}/publications/deb/apt/", {
+                "repository": repo["pulp_href"], "structured": True, "simple": False,
+                "signing_service": sign})["task"])
+            print(f"{name_repo}: {len(units)} Inhalte entfernt, neu veröffentlicht")
+    auth = None if dry or not tags else registry_auth()
+    for name, tag in tags:
+        status, digest = registry_request("HEAD", name, tag)
+        if status == 404:
+            print(f"{name}:{tag}: nicht in der Registry (schon entfernt)")
+            continue
+        if status != 200:
+            fail(f"{name}:{tag}: Registry antwortet {status}")
+        if dry:
+            print(f"PROBE: {name}:{tag} ({digest}) löschen (nur der Tag)")
+            continue
+        status, _ = registry_request("DELETE", name, tag, auth)
+        if status in (401, 403):
+            fail(f"{name}:{tag}: Registry verweigert das Löschen ({status}) – dem Nutzer fehlt das Recht „delete“ "
+                 "auf havora-*/ (Zot accessControl); bitte über Spille MSP Infra freigeben lassen")
+        if status not in (200, 202):
+            fail(f"{name}:{tag}: DELETE liefert {status}")
+        print(f"{name}:{tag} ({digest}) gelöscht")
+
+
+def cmd_entfernt_pruefen(path):
+    _, debs, tags = parse_removal(path)
+    keyring = os.environ.get("APT_KEYRING") or fail("APT_KEYRING fehlt")
+    base = os.environ.get("APT_BASE", "https://apt.havora-it.de").rstrip("/")
+    tries = int(os.environ.get("PRUEFEN_VERSUCHE", "6"))
+    for attempt in range(1, tries + 1):
+        index = packages_index(base, "beta", "trixie-beta", keyring, sorted({a for *_, a in debs} | {"all", "amd64"}))
+        left = [d for d in debs if d in index]
+        tag_left = [f"{n}:{t}" for n, t in tags if registry_request("HEAD", n, t)[0] != 404]
+        if not left and not tag_left:
+            print(f"beta/dists/trixie-beta: keine der {len(debs)} Versionen im Index, {len(tags)} Tags liefern 404")
+            return
+        problem = ", ".join([" ".join(d) for d in left] + tag_left)
+        if attempt == tries:
+            fail(f"noch vorhanden: {problem}")
+        print(f"noch vorhanden: {problem} – Versuch {attempt}/{tries}, warte 20 s")
+        time.sleep(int(os.environ.get("PRUEFEN_PAUSE", "20")))
+
+
 def main(argv):
     if len(argv) >= 2 and argv[0] == "check":
         debs, images = parse(argv[1])
@@ -557,6 +737,10 @@ def main(argv):
         cmd_images(argv[1], argv[0] == "images-pruefen")
     elif len(argv) == 5 and argv[0] == "pruefen":
         cmd_pruefen(*argv[1:])
+    elif len(argv) == 2 and argv[0] == "entfernen":
+        cmd_entfernen(argv[1])
+    elif len(argv) == 2 and argv[0] == "entfernt-pruefen":
+        cmd_entfernt_pruefen(argv[1])
     elif len(argv) == 4 and argv[0] == "release":
         cmd_release(*argv[1:])
     else:

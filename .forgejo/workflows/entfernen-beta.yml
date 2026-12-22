@@ -1,0 +1,49 @@
+# Alte, verwundbare Stände aus dem Kanal beta nehmen (Gegenstück zu
+# promote-beta.yml; Anlass: havora-mail 0.52.x mit bulwark:1.22, Node
+# 26.14.0, CVE-2026-143945, Entscheidung Thorsten 22.12.2026). Nur von Hand:
+# Die Liste liegt per PR unter freigaben/beta/entfernen/. Ablauf: Liste gegen
+# die Basisliste prüfen → Paketversionen aus havora-beta entfernen und neu
+# veröffentlichen → Linien-Tags in der Registry löschen → von außen prüfen.
+# Mit probe=true wird nichts geschrieben.
+name: Aus beta entfernen
+on:
+  workflow_dispatch:
+    inputs:
+      liste:
+        description: Liste, z. B. freigaben/beta/entfernen/2026-12-22.txt
+        required: true
+      probe:
+        description: Nur prüfen und anzeigen (true) oder entfernen (false)
+        default: "true"
+
+jobs:
+  entfernen:
+    runs-on: debian-13
+    env:
+      LISTE: ${{ inputs.liste }}
+      DRY_RUN: ${{ inputs.probe == 'true' && '1' || '' }}
+    steps:
+      - uses: https://code.bashclub.org/bashclub/ci-tools/setup-distro@v1
+      - uses: actions/checkout@v4
+      - name: Werkzeuge
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -qq -y --no-install-recommends \
+            curl gpgv ca-certificates python3 >/dev/null
+      - name: Liste prüfen
+        run: |
+          case $LISTE in freigaben/beta/entfernen/*.txt) ;; *) echo "::error::Liste muss unter freigaben/beta/entfernen/ liegen"; exit 1 ;; esac
+      - name: Aus havora-beta und der Registry entfernen
+        env:
+          PULP_URL: ${{ secrets.HAVORA_PULP_URL }}
+          PULP_USER: ${{ secrets.HAVORA_PROMOTE_PULP_USER }}
+          PULP_PASSWORD: ${{ secrets.HAVORA_PROMOTE_PULP_PASSWORD }}
+          PULP_SIGNING_SERVICE: ${{ secrets.HAVORA_PULP_SIGNING_SERVICE }}
+          REGISTRY_USER: ${{ secrets.HAVORA_REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.HAVORA_REGISTRY_PASSWORD }}
+        run: python3 promote/promote_beta.py entfernen "$LISTE"
+      - name: Kanal beta von außen prüfen (Index ohne die Versionen, Tags 404)
+        if: inputs.probe != 'true'
+        env:
+          APT_KEYRING: promote/havora-archive-keyring.gpg
+        run: python3 promote/promote_beta.py entfernt-pruefen "$LISTE"

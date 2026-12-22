@@ -139,6 +139,14 @@ Kanal `beta` auf `apt.havora-it.de` (Suite `trixie-beta`) und die Linien-Tags in
    - `promote_beta.py pruefen .havora-beta beta trixie-beta havora-beta`: von außen `InRelease` mit `gpgv`, Origin, Label und jedes freigegebene Paket im Index (wartet kurz, falls ein Zwischenspeicher noch den alten Stand liefert).
    - `promote_beta.py images`: setzt den Linien-Tag per `skopeo copy` (Signaturprüfung mit der Produktions-`policy.json`, ohne Spiegel) auf den Digest der Liste; neu signiert wird nichts.
 3. Rücknahme: Pakete über eine ältere Repository-Version von `havora-beta`; Images mit einer Liste der vorigen Digests.
+4. Alte, verwundbare Stände entfernen: Liste `freigaben/beta/entfernen/<JJJJ-MM-TT>.txt` per PR, dann Workflow **Aus beta entfernen** (`.forgejo/workflows/entfernen-beta.yml`) erst mit `probe: true`, dann `false`:
+   ```
+   basis freigaben/beta/2026-12-21b.txt   # aktuelle Freigabe: was dort steht, bleibt
+   deb havora-mail 0.52.2 all
+   tag havora-mail/bulwark 1.22
+   ```
+   - `promote_beta.py entfernen`: verweigert Einträge der Basisliste, Versions-Tags und das Entfernen der neuesten Version eines Pakets; entfernt die Pakete samt Suite-Zuordnung (`package_release_components`, falls lesbar) aus `havora-beta`, veröffentlicht neu und löscht den Linien-Tag per `DELETE /v2/<name>/manifests/<tag>`. Der Digest und seine Versions-Tags bleiben (alte Listen bleiben nachvollziehbar). Fehlt das Recht zum Löschen in der Registry, bricht der Schritt mit einem Hinweis ab.
+   - `promote_beta.py entfernt-pruefen`: von außen, keine der Versionen im Index von `beta/trixie-beta` (`gpgv`), jeder Tag liefert 404.
 
 Secrets: Org `HAVORA_PULP_URL`, `HAVORA_PULP_SIGNING_SERVICE`, `HAVORA_REGISTRY_USER`/`_PASSWORD`; im Repo `HAVORA_PROMOTE_PULP_USER`/`_PASSWORD` (Pulp-Nutzer `ci-promote`, nur `havora-beta`). Der öffentliche apt-Schlüssel liegt als `promote/havora-archive-keyring.gpg` im Repo (E-26, erzeugt 2026-12-03, ADR 0019 Nachtrag „Mittelweg“): Primärschlüssel `9537890BC69E3419A2E3CA0C6E92D64E1128A6EF` (nur Zertifizieren, bis 2031-12-02), Signier-Unterschlüssel apt `74F33C14BF4C1605B987512DFA6EF350F69278A8` (Pulp Signing Service `havora-apt`, bis 2028-12-02). Dieselbe Datei ist `https://apt.havora-it.de/keys/havora-archive-keyring.asc` (dort ASCII).
 

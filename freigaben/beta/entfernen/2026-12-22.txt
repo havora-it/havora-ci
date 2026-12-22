@@ -1,0 +1,17 @@
+# Aus beta entfernen 2026-12-22 (Entscheidung Thorsten 22.12., Q&A B2/I9:
+# „Flucht nach vorn“, Beta-Bestandssysteme müssen nicht geschont werden).
+# havora-mail 0.52.x nennt havora-mail/bulwark:1.22 (Node 26.14.0,
+# CVE-2026-143945, behoben in Node 26.15.1; Übergabe node26-cve-20261219).
+# Ab havora-mail 0.57.0 nennt das Paket bulwark:1.23 (Node 26.15.1); beta hat
+# 0.58.0, 0.59.0, 0.59.1, 0.59.2 (Kandidat). Geprüft 22.12.: kein Paket in
+# beta oder testing nennt als neueste Version noch bulwark:1.22; die letzte
+# Freigabeliste mit der Linie 1.22 ist 2026-12-09.
+# Der Linien-Tag 1.22 verschwindet; der Digest und seine Versions-Tags
+# (1.22.0, 1.22.2, 1.22.2-<digest>) bleiben für alte Freigabelisten liegen.
+basis freigaben/beta/2026-12-21b.txt
+
+deb havora-mail 0.52.2 all
+deb havora-mail 0.52.4 all
+deb havora-mail 0.52.6 all
+
+tag havora-mail/bulwark 1.22
