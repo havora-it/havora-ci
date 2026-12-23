@@ -1,0 +1,108 @@
+# Freigabe beta 2026-12-22 (Folgeliste zu 2026-12-21b, mit havora-iso aus 2026-12-21-iso)
+# Freigabe Thorsten 22.12. (Q&A B2 und I9).
+# havora-core/-host/-standard 0.179.0 -> 0.182.3:
+# - WireGuard-Zugänge: havora wireguard add/list/remove/set-key, client
+#   --generate-key trägt ein und wendet an, Schutz in apply für von Hand
+#   eingetragene Schlüssel, Checkliste erst nach Handshake (freehold-core#204,
+#   #207); Endpunkt nicht mehr in AllowedIPs (#209, 0.182.3).
+# - backup.zsync richtet die Pull-Replikation ein: Job-Nutzer mit forced
+#   command, zsync-config, zsync-key, Eigenschaftsname anpassbar (#205, #206,
+#   #208).
+# havora-iso 0.21.3 -> 0.22.0: havora-einrichten richtet den WireGuard-Zugang
+# des Admins fertig ein, Abschluss in Abschnitten (freehold-iso#58); Fassung
+# mit der öffentlichen Quelle des Kanals beta (prüft promote_beta.py).
+# Keine neuen Image-Linien, Images unverändert aus 2026-12-21b.
+# Test 22./23.12. auf pvebuild (rel1222, /e2e/rel1222/ergebnis.txt):
+# Kunden-VM 9293 (bashclub OS testing-ISO, Standardmodule + havora-iso 0.21.3
+# aus beta, havora-branding als Platzhalter), Backupziel-VM 9294.
+# - WireGuard-Client (Profil mit core 0.179.0) verbunden; apt auf 0.182.3 /
+#   0.22.0 ohne apply: alle 33 Container unverändert (StartedAt), Tunnel
+#   steht, keine conffile-Frage, quellen.conf/havora.sources unverändert;
+#   apply -n ohne WireGuard-Warnung, validate ok; apply Exit 0, apply -n
+#   leer, wieder alle 33 Container unverändert, Tunnel steht.
+# - Neue WireGuard-Befehle (list, checklist, Rückfrage, add, Schutz in apply,
+#   set-key, remove) ok; Fehler nur in der Testerwartung (einziger Peer:
+#   remove meldet „einziger Zugang“ statt „letzter Admin“, verweigert korrekt).
+# - zsync mit dem echten Paket 0.182.3: Zugang Rolle backup (Endpunkt nicht in
+#   AllowedIPs), zsync-config/zsync-key, Pull, Rechte (kein destroy, keine
+#   Shell, from=), inkrementell, Wiederherstellung eines Datasets aus dem
+#   Replikat, Eigenschaft umbenennen: alles ok. Am Ende seit vor dem Update
+#   kein Container neu gestartet, Tunnel steht.
+# - Bekannt, nicht durch dieses Update: havora-chat-sync.service failed schon
+#   in der beta-Einrichtung (Startlimit, MAS noch nicht erreichbar).
+# Übrige Einträge unverändert aus 2026-12-21b.
+#
+deb havora-admin 0.25.0 all
+deb havora-antivirus 0.5.1 all
+deb havora-archive 0.15.3 all
+deb havora-archive-keyring 0.1.1 all
+deb havora-books 0.4.0 all   # Havora-Channel testing
+deb havora-chat 0.13.0 all
+deb havora-cloud 0.13.4 all
+deb havora-core 0.182.3 all
+deb havora-crowdsec 0.7.0 all
+deb havora-db 0.7.2 all
+deb havora-dms 0.14.0 all
+deb havora-docs 0.9.13 all
+deb havora-files 0.8.1 all
+deb havora-firewall 0.4.3 all
+deb havora-helpdesk 0.6.0 all   # Havora-Channel testing
+deb havora-host 0.182.3 all
+deb havora-identity 0.61.1 all
+deb havora-iso 0.22.0 all
+deb havora-mail 0.59.2 all
+deb havora-mariadb 0.4.1 all
+deb havora-meet 0.6.0 all
+deb havora-pki 0.13.0 all
+deb havora-postgres 0.7.2 all
+deb havora-proxy 0.36.1 all
+deb havora-schema 0.1.6 all
+deb havora-sign 0.8.0 all   # Havora-Channel testing
+deb havora-standard 0.182.3 all
+deb havora-turn 0.4.0 all
+deb havora-valkey 0.5.0 all
+deb havora-vault 0.10.5 all
+deb crowdsec 1.8.2 amd64   # havora-thirdparty-testing
+deb crowdsec-firewall-bouncer-nftables 0.0.38 amd64   # havora-thirdparty-testing
+
+# Images: registry.havora-it.de, Digest des Versions- bzw. Neubau-Tags (Tag
+# in Klammern), cosign-signiert; die Freigabe setzt den Linien-Tag
+image havora-identity/authelia 4.39 sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54   # 4.39.28
+image havora-vault/vaultwarden 1.37 sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f   # 1.37.5
+image havora-antivirus/clamav 1.5 sha256:e0fd14a48dc3188cf87fd366c444492257525066d4ab37b9b6a2d4365104be80   # 1.5.5-e0fd14a48dc3
+image havora-identity/samadcon 0.6 sha256:f20deb8109f2acc9ac2c0a6fb8f274553929ea9d7eff95a5e9d0e6caa8f74f50   # 0.6.38
+image havora-cloud/opencloud 9.1 sha256:3a7cf2dba45deb6f617fbebd8a31657b87d0c2b5930eafce375a9bcdf7fc2226   # 9.1.2
+image havora-identity/samba 4.25 sha256:77b8c71601a3d9a21a113e6e71e2858a93c96129110bfabaa3ea144af8e59eb0   # 4.25.3
+image havora-proxy/caddy 2.11 sha256:3d24554000bf73b2d7f4b5e1ae0028bc90d927c73f6a1ba9190b61f0d27338cb   # 2.11.9-3d24554000bf
+image havora-mail/stalwart 1.3 sha256:f7b6cf67f60c39da0229dd36a2bc4e5e74424e40710acc91b82973f924d54bb7   # 1.3.2
+image havora-mail/bulwark 1.23 sha256:7c52f1278383fbcd568d0be061fcd3b500e2560959609034cf1f9d390f81e7d9   # 1.23.0-7c52f1278383
+image havora-db/postgres 18 sha256:22289fec209bf0f82594d640eb6a69a503e9ae1b6b30721105efaad47146ca00   # 18-22289fec209b
+image havora-db/valkey 9.2 sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91   # 9.2.2
+image havora-valkey/valkey 9.2 sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91   # 9.2.2
+image havora-chat/synapse 1.167 sha256:7349ce7195d8154b9aa1ba683cbae695d94b8eae172819bd3b372b94f2eb0550   # 1.167.1
+image havora-chat/mas 1.31 sha256:35d46757d2f2848c648c497ad0ad1a3bbb34e21034d6fd49a8e75046e63c6255   # 1.31.1
+image havora-chat/element-web 1.12 sha256:68774c665f732762b5b90f1c89958002e2e26ce8fb429a1011a7cd40b92a6bd5   # 1.12.38
+image havora-chat/livekit 1.14 sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c   # 1.14.1
+image havora-chat/lk-jwt 0.11 sha256:72fe4465669c0cd5ebd2ade5466f6d03737543b370fc9978c80088009765f037   # 0.11.0
+image havora-chat/busybox 1.38 sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c   # 1.38.0
+image havora-pki/step-ca 0.31 sha256:6ff9152b060fda4002b866be24f483d2ec306e73ddcf5be7a6b0dea0c4da296a   # 0.31.0
+image havora-meet/web 11509 sha256:8ecf685e42f060726b02e45b8f50568129162bff16d0cb9f3986afadeef2de8d   # 11509-2
+image havora-meet/prosody 11509 sha256:75dc37e156d86f84f30e3f541d57c261bfaa5e4e95ab1acc900104d93daf9053   # 11509-2
+image havora-meet/jicofo 11509 sha256:25733432ccc7ea71e6a0fc210f2bd7607824602b3ff4f912bd47b6d9e1496921   # 11509-2
+image havora-meet/jvb 11509 sha256:2d78cedf7598050e2ad8158181918a55acbb5444a52567205feb0fb4dd547c52   # 11509-2
+image havora-meet/jigasi 11509 sha256:b1330902870131d863e952cd224173e3b3216164f67e82df93dfbdb954f5ffe0   # 11509-2
+image havora-meet/python 3.15 sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d   # 3.15.3
+image havora-meet/asterisk 22 sha256:3294937fe59b6af067ba5e239ca02548c32062b4673acc42253b940c7371ce38   # 22-3294937fe59b
+image havora-dms/paperless 3.6 sha256:c73251886e7a45378371a3995a8dd29868e2e0473b02caf8c1da40f24df52628   # 3.6.2
+image havora-dms/tika 3.4 sha256:9f3e5bb9da4229a971a4839416b3204499f20668ee834fa741a6a7504bbea7bf   # 3.4.0.0
+image havora-books/haben 0.18 sha256:f2e41a6686be8c015f77535a3337b6d55dbdf0079468e12daf1100cfae44a88c   # 0.18.0
+image havora-helpdesk/zammad 7.3 sha256:d6649b887aa123ce3175a326560840f7a5dbe26e5b6ca53214bc46dd366e61db   # 7.3.1-0056
+image havora-helpdesk/valkey 9.2 sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91   # 9.2.2
+image havora-helpdesk/memcached 1.6 sha256:bea64a1872e8837d55614f1d00d70b03b94e9a262315228d54bcaa33978ed91b   # 1.6.47
+image havora-archive/piler 1.4 sha256:54914b0d2763b8d6c583fd9641ad55c0dd8b13eb61161be5f3f6c48d28758b16   # 1.4.9-54914b0d2763
+image havora-archive/mariadb 11.8 sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8   # 11.8.10
+image havora-mariadb/mariadb 11.8 sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8   # 11.8.10
+image havora-archive/manticore 25.0 sha256:4b1595624dbe4a9f917c34e65a06455793fecee15d3b74c4f03c0eb28de7e1c1   # 25.0.0
+image havora-cloud/collabora 26.04 sha256:4bd55e0ce1d019bd491c661136c69eac51d8e2d0b273ce3d3da33f54f2fc798d   # 26.04.7.1.1
+image havora-turn/coturn 4.19 sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f   # 4.19.2
+image havora-dms/gotenberg 8.40 sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996   # 8.40.0
