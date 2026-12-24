@@ -56,6 +56,20 @@ if ! curl -fsS "$CI_TOOLS_ACTION_URL" | grep -q '^ *deb-repository:'; then
 	exit 1
 fi
 
+# Sicherheitsfix kennzeichnen (ADR 0058, Nachtrag 2026-12-24): oberster
+# changelog-Eintrag mit urgency=high → Feld Havora-Urgency: high in den
+# Steuerdaten, damit es im Paketindex steht und havora status einen
+# verfügbaren Fix vor der Installation meldet. Reproduzierbar, deshalb vor
+# der Prüfung „jede Version nur einmal“. Die Freigabe nach beta setzt
+# URGENCY_STAMP=0: Sie übernimmt die Bytes aus testing unverändert.
+if [[ ${URGENCY_STAMP:-1} != 0 ]]; then
+	stamped=$(mktemp -d)
+	# shellcheck disable=SC2064 # Pfad jetzt festhalten
+	trap "rm -rf '$stamped'" EXIT
+	list=$(python3 "$(dirname "$0")/urgency.py" "$stamped" "${debs[@]}")
+	mapfile -t debs <<<"$list"
+fi
+
 # Jede Version nur einmal: Pulp ersetzt beim Hochladen ein Paket gleicher
 # Version durch die neuen Bytes. Clients und apt-Caches scheitern dann an
 # Größe/Hash, und gleiche Version mit anderem Inhalt bricht den apt-Vertrag.

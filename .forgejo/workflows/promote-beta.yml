@@ -70,6 +70,8 @@ jobs:
           PACKAGES: .havora-beta/*.deb
           DEB_REPOSITORY: havora-beta
           OUT: .havora-beta-neu
+          # Bytes aus testing unverändert übernehmen (Havora-Urgency steht schon drin)
+          URGENCY_STAMP: "0"
         run: bash publish/check.sh
       # Origin Havora und Label havora-beta im Release (wie havora-infra
       # havora-pulp-init, Rechte des Repository-Owners ci-promote reichen);
