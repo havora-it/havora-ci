@@ -219,7 +219,7 @@ Lokal mit vorhandenem Checkout: `HAVORA_CORE_SRC=../freehold-core sh ../freehold
 
 ## Tests
 
-`tests/run-in-container.sh`: pyflakes, shellcheck, pytest in `debian:trixie` (`SUITE=…` für andere Versionen).
+`tests/ci.sh`: pyflakes, shellcheck, pytest (installiert die Pakete, nur in einem Wegwerf-Container); läuft in der CI (`.forgejo/workflows/test.yml`, Runner `debian-13`) bei jedem Push und Pull Request. Lokal: `tests/run-in-container.sh` in `debian:trixie` (`SUITE=…` für andere Versionen).
 
 ## Runner mit Podman (`runner/`)
 

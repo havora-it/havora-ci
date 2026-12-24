@@ -1,0 +1,17 @@
+# Lint (pyflakes, shellcheck) und Tests von freehold-ci (tests/ci.sh) bei
+# jedem Push und Pull Request. Läuft im nackten Container debian-13, den der
+# Job verändern darf.
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: debian-13
+    steps:
+      - uses: https://code.bashclub.org/bashclub/ci-tools/setup-distro@v1
+      - uses: actions/checkout@v4
+      - name: Lint und Tests
+        run: sh tests/ci.sh
