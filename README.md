@@ -120,6 +120,37 @@ Ist freehold-ci ohne Anmeldung abrufbar, reicht `uses: https://code.bashclub.org
 - Geprüft wird das Repository, nicht jede Suite aus `deb-dists` einzeln (Release-Komponenten darf der CI-Nutzer nicht lesen). Kommt eine Suite dazu, erreicht sie erst die nächste neue Version.
 - Abbruch statt Upload, wenn Pulp nicht lesbar ist oder das Repository fehlt.
 - Hochladen und Publikation macht `bashclub/ci-tools` `pulp-publish` (`deb-repository: havora-testing`).
+- **Sicherheitsfix:** Trägt der oberste changelog-Eintrag eines Pakets `urgency=high` (bzw. `emergency`, `critical`), schreibt `publish/urgency.py` vor der Prüfung „jede Version nur einmal“ das Feld `Havora-Urgency: high` in die Steuerdaten (siehe unten). Die Freigabe nach beta setzt `URGENCY_STAMP=0` und übernimmt die Bytes aus testing unverändert.
+
+### Sicherheitsfix kennzeichnen (ADR 0058, Nachtrag 2026-12-24)
+
+Ein Havora-Paket, das eine Sicherheitslücke schließt, bekommt im obersten Eintrag von `debian/changelog` **`urgency=high`** und nennt die Kennung der Lücke:
+
+```
+havora-mail (0.57.1) unstable; urgency=high
+
+  * Bulwark 1.23.1: behebt GHSA-xxxx-xxxx-xxxx (Sitzungsübernahme)
+
+ -- …
+```
+
+Mehr ist im Repo nicht zu tun, kein Eingriff in `debian/rules` oder `debian/control`. Bei der Veröffentlichung (`publish/check.sh`) liest `publish/urgency.py` den obersten Eintrag aus dem Paket (`usr/share/doc/<paket>/changelog.Debian.gz` bzw. `changelog.gz`, sonst `debian/changelog` im Checkout bei gleicher Quelle und Version) und schreibt bei `urgency=high` das Feld `Havora-Urgency: high` in `DEBIAN/control`. Nur die Steuerdaten werden neu geschrieben, `data.tar` bleibt gleich; das Ergebnis ist reproduzierbar, damit beide Ziele dieselben Bytes bekommen. Pulp (pulp_deb ab 3.x) übernimmt das Feld als `custom_fields` in die `Packages`-Datei, wie `Havora-Channel`.
+
+Auf dem Server:
+
+```sh
+apt-cache show havora-mail | grep -E '^(Version|Havora-Urgency):'
+havora status | grep 'Sicherheitsupdate'
+```
+
+`havora status` meldet einen solchen Fix schon vor der Installation: „Sicherheitsupdate verfügbar, wird im Wartungsfenster <Zeit> eingespielt“ (WARN, nach 24 h CRIT). Installiert und angewendet wird er bei `updates.apply: window` im nächsten Wartungsfenster (Variante A); einen Schnellweg tagsüber gibt es erst mit havora-notify.
+
+Regeln:
+
+- Nur der oberste Eintrag zählt: Die Kennzeichnung gilt dieser Version. Kommt danach eine Version ohne Sicherheitsfix, bleibt die gekennzeichnete im Index stehen, und `havora status` meldet sie weiter, solange der Server älter ist.
+- Nennt der oberste Eintrag `CVE-…` oder `GHSA-…` ohne `urgency=high`, warnt die Veröffentlichung (`::warning::`). Ist es wirklich kein Fix für Havora-Nutzer (z. B. nur ein Test), die Kennung anders schreiben oder die Warnung stehen lassen.
+- Eine schon veröffentlichte Version lässt sich nicht nachträglich kennzeichnen („jede Version nur einmal“): Version erhöhen.
+- Repos, die über `module-test@v1` veröffentlichen (freehold-vault, freehold-turn), bekommen die Kennzeichnung erst, wenn der Tag `v1` auf einen Stand mit `publish/urgency.py` zeigt.
 
 ## Freigabe in den Kanal beta (`promote/`, `freigaben/beta/`)
 
@@ -188,7 +219,7 @@ Lokal mit vorhandenem Checkout: `HAVORA_CORE_SRC=../freehold-core sh ../freehold
 
 ## Tests
 
-`tests/run-in-container.sh`: pyflakes, shellcheck, pytest in `debian:trixie` (`SUITE=…` für andere Versionen).
+`tests/ci.sh`: pyflakes, shellcheck, pytest (installiert die Pakete, nur in einem Wegwerf-Container); läuft in der CI (`.forgejo/workflows/test.yml`, Runner `debian-13`) bei jedem Push und Pull Request. Lokal: `tests/run-in-container.sh` in `debian:trixie` (`SUITE=…` für andere Versionen).
 
 ## Runner mit Podman (`runner/`)
 
