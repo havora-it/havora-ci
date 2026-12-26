@@ -56,7 +56,7 @@ jobs:
           TOKEN: ${{ secrets.FREEHOLD_CI_TOKEN }}
         run: |
           auth=$(printf 'ci:%s' "$TOKEN" | base64 -w0)
-          git -c http.extraHeader="Authorization: Basic $auth" clone -q --depth 1 -b v1 \
+          git -c http.extraHeader="Authorization: Basic $auth" clone -q --depth 1 -b v2 \
             https://code.bashclub.org/freehold-office/freehold-ci.git .freehold-ci
       - uses: ./.freehold-ci/module-test
         with:
@@ -68,9 +68,9 @@ jobs:
           signing-service: ${{ secrets.PULP_SIGNING_SERVICE }}
 ```
 
-Ist auch die Organisation öffentlich (freehold-ci ohne Anmeldung abrufbar), schrumpft das auf `uses: freehold-office/freehold-ci/workflows/module-test.yml@v1` mit `core-ref` und `secrets: inherit`. Die Composite-Action allein per URL reicht nicht: Sie bindet für die Veröffentlichung `./.freehold-ci/publish` ein und braucht dafür den Clone.
+Ist auch die Organisation öffentlich (freehold-ci ohne Anmeldung abrufbar), schrumpft das auf `uses: freehold-office/freehold-ci/workflows/module-test.yml@v2` mit `core-ref` und `secrets: inherit`. Die Composite-Action allein per URL reicht nicht: Sie bindet für die Veröffentlichung `./.freehold-ci/publish` ein und braucht dafür den Clone.
 
-**Versionen (Pinning):** Repos nennen freehold-ci über die Hauptversion (`-b v1`) und freehold-core über eine feste Version (`core-ref`). Inkompatible Änderungen an `module-test` bekommen eine neue Hauptversion (`v2`), die alte bleibt bestehen, bis alle Repos umgestellt sind. `core-ref` hebt jedes Repo selbst per PR an; ein neues Testkit bricht so keine fremde CI.
+**Versionen (Pinning, ADR 0046 mit Nachtrag 2026-12-25):** Repos nennen freehold-ci über einen festen Tag (`-b v2`, `-b v2.1.0`) und freehold-core über eine feste Version (`core-ref`). **Tags werden nie verschoben** (kein Force-Push, kein Löschen und Neuanlegen): Jeder neue Stand bekommt einen neuen Tag, kompatible Änderungen (neue optionale Eingabe, Fehlerkorrektur) eine neue Unterversion (`v2.1.0`), inkompatible (Eingabe entfällt, neue Pflicht im Repo) eine neue Hauptversion (`v3` mit `v3.0.0`). Tags setzt der Koordinator annotiert, nachdem die CI von `main` grün ist. Den Tag und `core-ref` hebt jedes Repo selbst per PR an; ein neuer Stand von freehold-ci oder ein neues Testkit bricht so keine fremde CI. Bestehende Tags: `v1`/`v1.0.0`, `v1.1.0`, `v2`/`v2.0.0` (mit `publish/urgency.py` und der Eingabe `havora-packages`).
 
 Was ein Repo beisteuert: `tests/ci-packages` (weitere Debian-Pakete), `tests/install-check.sh` (eigene Prüfungen nach der Installation), Eingaben `quadlet-dirs` und `version-bump-ignore`.
 
@@ -150,7 +150,7 @@ Regeln:
 - Nur der oberste Eintrag zählt: Die Kennzeichnung gilt dieser Version. Kommt danach eine Version ohne Sicherheitsfix, bleibt die gekennzeichnete im Index stehen, und `havora status` meldet sie weiter, solange der Server älter ist.
 - Nennt der oberste Eintrag `CVE-…` oder `GHSA-…` ohne `urgency=high`, warnt die Veröffentlichung (`::warning::`). Ist es wirklich kein Fix für Havora-Nutzer (z. B. nur ein Test), die Kennung anders schreiben oder die Warnung stehen lassen.
 - Eine schon veröffentlichte Version lässt sich nicht nachträglich kennzeichnen („jede Version nur einmal“): Version erhöhen.
-- Repos, die über `module-test@v1` veröffentlichen (freehold-vault, freehold-turn), bekommen die Kennzeichnung erst, wenn der Tag `v1` auf einen Stand mit `publish/urgency.py` zeigt.
+- Repos, die über `module-test` veröffentlichen (freehold-vault, freehold-turn), bekommen die Kennzeichnung ab dem Tag `v2` (beide seit 2026-12-25 umgestellt); mit `v1`/`v1.1.0` fehlt sie.
 
 ## Freigabe in den Kanal beta (`promote/`, `freigaben/beta/`)
 
